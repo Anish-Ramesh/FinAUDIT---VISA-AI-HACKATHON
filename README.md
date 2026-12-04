@@ -1,9 +1,73 @@
 # 🛡️ FinAUDIT: The Autonomous Financial Compliance System
 
-> **Visa AI Hackathon Submission**
-> **Core Stack**: FastAPI • LangGraph • React • Google Gemini 3.1 Pro Preview • Recharts
+> **Visa AI Hackathon Submission · Phase 2**
+> **Core Stack**: FastAPI • LangGraph • React • Google Gemini • Recharts
 
 ---
+
+## 🚀 Phase 2: What Changed
+
+Phase 1 proved the architecture: records are reduced to a statistical projection, a deterministic engine
+owns every verdict, and the language model only explains. The Phase 1 research paper also measured where
+that engine fell short. **Phase 2 closes those gaps without weakening the privacy boundary.**
+
+| Gap measured in Phase 1 | Phase 2 fix | Result (`backend/benchmarks`) |
+| :--- | :--- | :--- |
+| 16 of 60 rules could never fail (29% score floor) | Rules become evidence-bearing or are marked *not assessable* and removed from the denominator; coverage is shown with every score | **0** unconditional rules over 30,000 fuzzed profiles |
+| Substring name matching collided (`updated_by` → date, `national_id` → country) | Token-aware concept vocabulary with per-concept exclusions | Collisions **11/16 → 0/16** |
+| Future-dated retention column masked 400-day-old data | Timeliness uses event-time columns and the newest *past* date only | P3 now detected |
+| `created_at` in DD/MM/YYYY was never tested | Event-time recognition (`created_at`, `settled_on`) + value-level date detection | P4 now detected |
+| `customer_id` satisfied KYC presence | Strict KYC concept + populated-column requirement | P6 now fully detected |
+| Renaming `pan_raw` → `ref_value_a` evaded PCI | In-boundary Luhn and track-data detectors (counts only) | Spoofed dataset PCI **100 → 54.5** |
+| Binary scoring threw away partial credit | Graded score (Σ w·score/Σ w) alongside binary and the Phase 1 formula | All three reported |
+| Specialised standards collapsed to one dimension | Explicit `dimension` per rule | 3–5 dimensions per standard |
+| Narrative could contradict verdicts unchecked | New 5th node **narrative_verifier**: drops steps citing passing rules, injects missing critical findings, flags unsupported numbers | Grounding report on every analysis |
+| Extremal stats leaked singleton records | Small-n suppression + optional **strict privacy mode** | No min/max/mean below n=10 |
+| Sensitive column names sent to the model | Guardrail pseudonymises special-category and credential names | `redacted_xxxxxx` aliases |
+| Signature only; no public verification | `/api/public-key`, `/api/verify`, report-body rebinding, **hash-chained ledger** | Tamper of any score/rule/narrative detected |
+| Committed signing key, hard-coded proxy key | Keys from env/disk only; proxy only via `RAPIDAPI_KEY` | Nothing secret in the repo |
+| No upload limit; path traversal in static route | `FINAUDIT_MAX_UPLOAD_MB`, resolved-path check | — |
+
+### New in the dashboard
+
+* **Overview**: score gauge with coverage ring, opinion, radar of dimensions, verified remediation plan, largest score losses.
+* **Standards matrix**: all six standards scored from one profile; click to switch.
+* **Rules**: filter by pass / fail / not assessable, dimension, search; expand for evidence and columns.
+* **Column intelligence**: every column's mapped concepts, whether found by name or by value, detector rates, sensitive flags.
+* **Schema drift**: compare against an earlier audit's profile (kept only in your browser) and score the drift rule.
+* **Trust & verification**: seal details, one-click verification, verify a saved signed JSON, public key, ledger chain.
+* Dark mode, drag-and-drop, synthetic sample datasets, strict privacy toggle, signed JSON export, richer PDF opinion, auditor chat drawer with suggested questions.
+
+### Run the tests and the benchmark
+
+```bash
+cd backend
+python -m pytest tests -q                     # 32 tests
+python -m benchmarks.run_benchmark            # writes benchmarks/results/phase2_results.json
+python -m benchmarks.run_benchmark --quick    # ~1 minute
+```
+
+The benchmark re-creates the paper's corpus (D1 governed, D2 six planted defects, D3 card leak, D4 opaque
+names) plus D5 (card columns renamed to evade name matching), and runs the Phase 1 engine
+(`benchmarks/legacy_v1`) and the Phase 2 engine on identical data.
+
+### Phase 2 environment variables
+
+```ini
+GOOGLE_API_KEY=...            # optional: without it a deterministic remediation plan is used
+GOOGLE_CHAT_API_KEY=...       # optional: separate chat key
+FINAUDIT_PRIVATE_KEY=...      # PEM or base64 PEM; keeps signatures valid across restarts
+FINAUDIT_MAX_UPLOAD_MB=50
+FINAUDIT_SMALL_N=10           # suppress extrema below this row count
+FINAUDIT_DETECTOR_SAMPLE=200000  # value detectors read at most this many values per column
+FINAUDIT_AGENT_MODEL=gemini-3-flash-preview
+FINAUDIT_CORS_ORIGINS=*
+RAPIDAPI_KEY=...              # optional fallback model endpoint
+```
+
+---
+
+> The chapters below describe the original (Phase 1) design, which Phase 2 extends.
 
 ## � Prologue: The Compliance Crisis
 
@@ -235,8 +299,8 @@ graph TD
 **1. Clone the Repo**
 
 ```bash
-git clone https://github.com/GaneshArihanth/FinAUDIT.git
-cd FinAUDIT
+git clone https://github.com/Anish-Ramesh/FinAUDIT---VISA-AI-HACKATHON.git
+cd FinAUDIT---VISA-AI-HACKATHON
 ```
 
 **2. Backend Setup**
@@ -244,8 +308,9 @@ cd FinAUDIT
 ```bash
 cd backend
 python -m venv venv
-source venv/bin/activate
+source venv/bin/activate        # Windows: venv\Scriptsctivate
 pip install -r requirements.txt
+uvicorn main:app --reload --port 8000
 ```
 
 **3. Frontend Setup**
@@ -256,8 +321,8 @@ npm install
 npm run dev
 ```
 
-**4. Configuration (.env)**
-You must provide keys for the Split-Stack AI:
+**4. Configuration (`backend/.env`)**
+Keys are optional in Phase 2; without them every score, the PDF and the signature still work and the remediation plan is generated deterministically.
 
 ```ini
 # For the heavy analysis (Agent)

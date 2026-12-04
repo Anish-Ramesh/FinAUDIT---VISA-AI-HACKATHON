@@ -1,456 +1,499 @@
-import os
-import requests
-import asyncio
-from typing import TypedDict, List
-from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, BaseMessage
-from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
-from langchain_community.vectorstores import FAISS
-from langchain_core.documents import Document
-from langgraph.graph import StateGraph, END
-import json
-from dotenv import load_dotenv
-import traceback
+"""
+FinAUDIT reasoning layer — Phase 2.
 
-# Force load .env, overriding system variables to ensure local file is used
+Five-node LangGraph pipeline. Verdicts and scores are computed *before* the
+graph is entered; no node can write back to them (verdict immutability).
+
+  1. privacy_guardrail   deterministic  pseudonymises sensitive column names
+                                        (special-category, credentials) before
+                                        anything is sent to a third-party model
+  2. metadata_analyst    deterministic  classifies the dataset from concept
+                                        evidence (names *and* value detectors)
+  3. insights_agent      deterministic  ranks failing rules by weight lost
+  4. advisory_agent      LLM            remediation plan as strict JSON; falls
+                                        back to deterministic templates
+  5. narrative_verifier  deterministic  NEW — mechanically cross-checks the
+                                        narrative against the verdict set:
+                                        drops steps that cite passing/unknown
+                                        rules, injects missing critical
+                                        findings, checks numeric claims
+"""
+import asyncio
+import hashlib
+import json
+import os
+import re
+import traceback
+from typing import List, TypedDict
+
+import requests
+from dotenv import load_dotenv
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langgraph.graph import END, StateGraph
+
+from core.vocab import CONCEPTS, matches
+from services.scoring import opinion_for
+
 load_dotenv(override=True)
 
-def get_local_key(key_name="GOOGLE_API_KEY"):
-    """
-    Manually reads .env to ensure we get the file's exact content,
-    bypassing potentially stale system environment variables.
-    """
-    try:
-        env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
-        # print(f"   📂 [Env Config]: Looking for .env at: {env_path}")
-        
-        if not os.path.exists(env_path):
-             print(f"   ❌ [Env Config]: File NOT found at {env_path}")
-             return os.environ.get(key_name, "")
-        
-        # print(f"   ✅ [Env Config]: File found. Scanning content lines for {key_name}...")
-        
-        # utf-8-sig handles BOM if present (common in Windows editing)
-        with open(env_path, "r", encoding="utf-8-sig") as f:
-            for i, line in enumerate(f):
-                clean = line.strip()
-                if not clean or clean.startswith("#"): 
-                    continue
-                
-                # Check for key name pattern (Strict start match to avoid substring issues)
-                if clean.startswith(f"{key_name}="):
-                    # print(f"      [Line {i+1} Match]: {clean[:20]}...")
-                    # Naive parse: split by =
-                    if "=" in clean:
-                        key_part = clean.split("=", 1)[1].strip()
-                        # Remove quotes
-                        key = key_part.strip('"').strip("'")
-                        # print(f"   📄 [Env Config]: Extracted Key: '{key}'")
-                        return key
-                
-    except Exception as e:
-        print(f"   ⚠️ [Key Config]: Could not read local .env: {e}")
-    
-    # Fallback to standard env var if file read fails
-    fallback_key = os.environ.get(key_name, "")
-    # print(f"   🗺️ [Env Config]: Falling back to os.environ: ...{fallback_key[-5:] if len(fallback_key)>5 else fallback_key}")
-    return fallback_key
+AGENT_MODEL = os.environ.get("FINAUDIT_AGENT_MODEL", "gemini-3-flash-preview")
+CHAT_MODEL = os.environ.get("FINAUDIT_CHAT_MODEL", "gemini-3-flash-preview")
+PRIORITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 
-# Define the Agent State
+
+def get_local_key(key_name="GOOGLE_API_KEY"):
+    """Read a key from backend/.env (BOM tolerant), falling back to the environment."""
+    env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
+    try:
+        if os.path.exists(env_path):
+            with open(env_path, "r", encoding="utf-8-sig") as f:
+                for line in f:
+                    clean = line.strip()
+                    if clean.startswith(f"{key_name}="):
+                        return clean.split("=", 1)[1].strip().strip('"').strip("'")
+    except OSError as e:
+        print(f"   ⚠️ [Key Config]: Could not read local .env: {e}")
+    return os.environ.get(key_name, "")
+
+
+def llm_available() -> bool:
+    return bool(get_local_key("GOOGLE_API_KEY"))
+
+
+_llms = {}
+
+
+def _get_llm(is_chat: bool):
+    """Create model clients lazily so the service starts without any key."""
+    name = "chat" if is_chat else "agent"
+    if name not in _llms:
+        from langchain_google_genai import ChatGoogleGenerativeAI
+        key = get_local_key("GOOGLE_CHAT_API_KEY") if is_chat else ""
+        key = key or get_local_key("GOOGLE_API_KEY")
+        _llms[name] = ChatGoogleGenerativeAI(
+            model=CHAT_MODEL if is_chat else AGENT_MODEL,
+            temperature=0.4 if is_chat else 0.2,
+            google_api_key=key,
+        )
+    return _llms[name]
+
+
+# ---------------------------------------------------------------------------
+# Optional proxy fallback (only when RAPIDAPI_KEY is configured)
+# ---------------------------------------------------------------------------
+def fallback_gemini_rapidapi(messages: List[BaseMessage]) -> str:
+    key = os.environ.get("RAPIDAPI_KEY") or get_local_key("RAPIDAPI_KEY")
+    if not key:
+        raise RuntimeError("Primary model failed and no RAPIDAPI_KEY fallback is configured")
+    contents, system = [], ""
+    for msg in messages:
+        if isinstance(msg, SystemMessage):
+            system += f"{msg.content}\n\n"
+        elif isinstance(msg, HumanMessage):
+            text = f"System Instruction:\n{system}\n\nUser Question:\n{msg.content}" if system else msg.content
+            system = ""
+            contents.append({"role": "user", "parts": [{"text": text}]})
+        elif isinstance(msg, AIMessage):
+            contents.append({"role": "model", "parts": [{"text": msg.content}]})
+    resp = requests.post("https://gemini-pro-ai.p.rapidapi.com/", json={"contents": contents},
+                         headers={"x-rapidapi-key": key, "x-rapidapi-host": "gemini-pro-ai.p.rapidapi.com",
+                                  "Content-Type": "application/json"}, timeout=60)
+    resp.raise_for_status()
+    answer = resp.json().get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+    if not answer:
+        raise ValueError("Empty response from fallback endpoint")
+    return answer
+
+
+def _flatten(response):
+    if isinstance(response.content, list):
+        response.content = "".join(p.get("text", "") for p in response.content if isinstance(p, dict))
+    return response
+
+
+_RETRYABLE = ("400", "429", "500", "503", "resourceexhausted", "quota", "getaddrinfo", "404",
+              "not found", "invalid", "unavailable")
+
+
+def invoke_llm_with_fallback(messages: List[BaseMessage], is_chat=False):
+    try:
+        return _flatten(_get_llm(is_chat).invoke(messages))
+    except Exception as e:
+        print(f"   ❌ [LLM Error]: {type(e).__name__}: {e}")
+        if any(x in str(e).lower() for x in _RETRYABLE):
+            return AIMessage(content=fallback_gemini_rapidapi(messages))
+        raise
+
+
+async def invoke_llm_with_fallback_async(messages: List[BaseMessage], is_chat=False):
+    try:
+        return _flatten(await _get_llm(is_chat).ainvoke(messages))
+    except Exception as e:
+        print(f"   ❌ [LLM Async Error]: {type(e).__name__}: {e}")
+        if any(x in str(e).lower() for x in _RETRYABLE):
+            loop = asyncio.get_running_loop()
+            return AIMessage(content=await loop.run_in_executor(None, fallback_gemini_rapidapi, messages))
+        raise
+
+
+# ---------------------------------------------------------------------------
+# Deterministic remediation templates (one per rule id)
+# ---------------------------------------------------------------------------
+TEMPLATES = {
+    "completeness_mandatory_columns": ("Mandatory transaction fields missing", "Add an identifier, an amount and an event timestamp to every extract."),
+    "completeness_mandatory_nulls": ("Nulls in mandatory fields", "Enforce NOT NULL on identifier/amount/timestamp at the source and backfill gaps."),
+    "completeness_address": ("Incomplete address data", "Populate address fields or document why they are out of scope for this extract."),
+    "completeness_kyc_id": ("No dedicated KYC identifier", "Add a verified identity reference (national ID / passport / KYC document id) per customer."),
+    "completeness_source_of_funds": ("Source of funds not captured", "Capture originator / source-of-funds attributes for each transfer (FATF R.16)."),
+    "completeness_audit_trail": ("No audit trail", "Add created_at / updated_by style audit columns populated by the system of record."),
+    "completeness_enhanced_data": ("No device/geo context", "Capture device, IP or session attributes to support fraud analytics."),
+    "validity_date_format": ("Non-ISO date formats", "Normalise all dates to ISO-8601 (YYYY-MM-DD) at ingestion."),
+    "validity_currency_code": ("Invalid currency codes", "Validate currency against the ISO-4217 list and upper-case codes."),
+    "validity_country_code": ("Invalid country codes", "Validate country against ISO-3166 alpha-2 codes."),
+    "validity_name_pattern": ("Digits inside personal names", "Add a name-pattern constraint and quarantine rows with digits in name fields."),
+    "validity_field_length": ("Over-length text fields", "Apply length limits matching the target schema to prevent truncation."),
+    "validity_regex_conformity": ("Malformed email/phone values", "Validate emails/phones with format checks at capture time."),
+    "validity_schema_type": ("Monetary values stored as text", "Cast monetary columns to DECIMAL and reject non-numeric input."),
+    "accuracy_impossible_date": ("Impossible or future-dated events", "Reject impossible calendar dates and event times later than ingestion time."),
+    "accuracy_negative_amounts": ("Negative amounts in unsigned fields", "Move refunds/credits to a signed column or a transaction-type flag; reject negatives elsewhere."),
+    "accuracy_arithmetic": ("Totals do not reconcile", "Recompute total = sum(components) and investigate rows that differ."),
+    "accuracy_null_clusters": ("Near-empty columns", "Drop or repopulate columns that are more than 90% null."),
+    "uniqueness_transaction_id": ("Duplicate transaction IDs", "Enforce a unique constraint on the transaction identifier and de-duplicate."),
+    "uniqueness_composite_key": ("Fully duplicated rows", "De-duplicate rows and add an idempotency key to the loader."),
+    "uniqueness_primary_key": ("No primary key", "Introduce a unique, non-null surrogate key."),
+    "consistency_status_mismatch": ("Inconsistent status labels", "Map status values to a controlled vocabulary (e.g. upper-case enum)."),
+    "consistency_currency_country": ("Currency/country mismatch", "Review rows whose currency is not the country's currency; correct or flag cross-border."),
+    "consistency_schema_drift": ("Breaking schema drift", "Restore removed/retyped columns or version the schema contract."),
+    "timeliness_dataset_age": ("Stale data", "Refresh the extract; the newest event is outside the 30-day SLA."),
+    "timeliness_late_ingestion": ("Timestamps in the future", "Fix clock skew / timezone handling in the producing system."),
+    "integrity_referential": ("Broken entity references", "Backfill foreign keys and enforce referential constraints."),
+    "security_pan_storage": ("Unmasked card numbers stored", "Tokenise or truncate PANs immediately (show first 6 / last 4 at most)."),
+    "security_cvv_storage": ("CVV stored", "Delete CVV data now; it must never be stored after authorisation (PCI DSS 3.3)."),
+    "security_metadata_only": ("Credentials in dataset", "Remove passwords/secrets from analytic extracts and rotate them."),
+    "gdpr_purpose_limitation": ("PII without declared purpose", "Record the processing purpose for each personal-data field (Art. 5(1)(b))."),
+    "gdpr_data_minimization": ("Unused personal data", "Stop collecting PII fields that are mostly empty (Art. 5(1)(c))."),
+    "gdpr_lawful_basis": ("No lawful basis recorded", "Store consent / contract / legal-basis reference per subject (Art. 6)."),
+    "gdpr_storage_limitation": ("No retention attribute", "Add retention / purge-date attributes and an erasure job (Art. 5(1)(e))."),
+    "gdpr_access_restriction": ("No access log", "Log who accessed or changed personal data (Art. 30/32)."),
+    "gdpr_metadata_analytics": ("Special-category or credential data", "Remove Art. 9 special-category data and credentials from the analytic scope."),
+    "visa_data_classification": ("Card data in unlabelled columns", "Label and isolate columns that contain card numbers; restrict their access."),
+    "visa_secure_handling": ("Malformed transaction attributes", "Validate amount, ISO currency and timestamp formats before submission."),
+    "visa_no_unauthorized_storage": ("Raw PAN stored", "Remove raw PANs from this system; use network tokens."),
+    "visa_transaction_completeness": ("Incomplete Visa transaction fields", "Provide amount, currency and transaction date on every record."),
+    "visa_fraud_readiness": ("No fraud-signal fields", "Capture AVS/CVV result, risk score or device data."),
+    "visa_cross_system_consistency": ("No trace identifier", "Carry a trace/correlation id (STAN/RRN) across systems."),
+    "aml_kyc_identifier": ("No customer identity reference", "Link each transaction to a verified KYC identity (FATF R.10)."),
+    "aml_address_completeness": ("Insufficient address data", "Capture at least country plus one more address field per customer."),
+    "aml_source_of_funds": ("No origin of funds", "Capture source-of-funds / originator information (FATF R.16)."),
+    "aml_traceability": ("Transactions not linked to accounts", "Add account / counterparty identifiers for link analysis."),
+    "aml_suspicious_patterns": ("Cannot monitor volume/velocity", "Ensure both amount and timestamp are present for monitoring."),
+    "aml_audit_trail": ("No transaction history", "Keep an audit history of changes for 5 years (FATF R.11)."),
+    "pci_no_cvv": ("CVV stored", "Purge card verification values; storage after authorisation is prohibited."),
+    "pci_pan_masking": ("Readable PAN", "Mask or tokenise PAN wherever stored (PCI DSS 3.4)."),
+    "pci_restricted_access": ("No access-control attributes", "Add role/ACL or key-id attributes for card-data access."),
+    "pci_secure_transmission": ("Transport security not evidenced", "Provide TLS configuration evidence separately; not observable in data."),
+    "pci_data_lifecycle": ("No card-data lifecycle", "Add retention/purge attributes for cardholder data."),
+    "pci_metadata_processing": ("Track data stored", "Delete magnetic-stripe/track data immediately (PCI DSS 3.3)."),
+    "basel_amount_accuracy": ("Negative exposures", "Investigate negative exposure values; separate credits from exposures."),
+    "basel_arithmetic_consistency": ("Derived fields do not reconcile", "Reconcile totals with their components before reporting."),
+    "basel_referential_integrity": ("Missing entity references", "Backfill counterparty/entity keys (BCBS 239 accuracy)."),
+    "basel_duplicate_prevention": ("Duplicate exposures", "De-duplicate exposures and enforce unique keys."),
+    "basel_cross_ledger": ("No ledger reconciliation fields", "Add GL code / ledger reference to reconcile with accounting."),
+    "basel_timeliness": ("Risk data not timely", "Refresh risk data within the reporting SLA (BCBS 239 P5)."),
+}
+
+
+def _priority(key: str, res: dict) -> str:
+    if res.get("kind") == "prohibition":
+        return "CRITICAL"
+    dim = res.get("dimension", "")
+    if dim in {"security", "privacy"}:
+        return "CRITICAL" if res.get("weight", 0) >= 5 else "HIGH"
+    if dim in {"accuracy", "completeness", "integrity", "uniqueness"} and res.get("weight", 0) >= 4:
+        return "HIGH"
+    if res.get("weight", 0) <= 1:
+        return "LOW"
+    return "MEDIUM"
+
+
+def failing_rules(scores: dict) -> dict:
+    return {k: v for k, v in scores.get("rule_results", {}).items()
+            if v.get("assessable", True) and not v.get("passed")}
+
+
+def deterministic_steps(scores: dict, only=None) -> list:
+    steps = []
+    for key, res in failing_rules(scores).items():
+        if only is not None and key not in only:
+            continue
+        issue, action = TEMPLATES.get(key, (key.replace("_", " ").title(), res.get("details", "")))
+        steps.append({"issue": issue, "action": f"{action} Evidence: {res.get('details', '')}",
+                      "priority": _priority(key, res), "rule_ids": [key]})
+    steps.sort(key=lambda s: PRIORITY_ORDER.get(s["priority"], 9))
+    return steps
+
+
+def deterministic_analysis(scores: dict, standard: str, reason: str) -> dict:
+    fails = failing_rules(scores)
+    crit = [k for k, v in fails.items() if _priority(k, v) == "CRITICAL"]
+    s = scores.get("health_score", 0)
+    return {
+        "executive_summary": (f"{standard}: score {s}/100 ({opinion_for(s)} opinion) with "
+                              f"{len(fails)} failing rule(s), {len(crit)} critical, at "
+                              f"{scores.get('coverage', 0)}% rule coverage."),
+        "risk_assessment": ("Critical findings: " + ", ".join(crit) + ". These carry direct regulatory "
+                            "exposure and should be remediated first.") if crit else
+                           ("No critical (prohibition/security) failures. Remaining findings concern data "
+                            "quality and governance."),
+        "remediation_steps": deterministic_steps(scores),
+        "generated_by": "deterministic",
+        "note": reason,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Graph state and nodes
+# ---------------------------------------------------------------------------
 class AgentState(TypedDict):
     metadata: dict
     scores: dict
     privacy_check: str
+    redactions: dict
     dataset_type: str
     insights: str
     analysis: dict
     compliance_standard: str
 
-# --- 1. Agent LLM (Audit Analysis) ---
-# Key: GOOGLE_API_KEY
-# Model: gemini-3.1-pro-preview (Using verified ID: gemini-3.1-pro-preview)
-print(f"   🔧 [Config]: Initializing llm_agent with model='gemini-3-flash-preview'")
-llm_agent = ChatGoogleGenerativeAI(
-    model="gemini-3-flash-preview", 
-    temperature=0.2,
-    google_api_key=get_local_key("GOOGLE_API_KEY")
-)
-print(f"   ✅ [Config]: llm_agent initialized successfully.")
 
-# --- 2. Chatbot LLM (Interactive Chat) ---
-# Key: GOOGLE_CHAT_API_KEY
-# Model: gemini-3-flash-preview (Using verified ID: gemini-3-flash-preview)
-# Fallback: Use Main Key if Chat Key is missing to prevent crash
-chat_key = get_local_key("GOOGLE_CHAT_API_KEY")
-if not chat_key:
-    print("   ⚠️ [Config]: GOOGLE_CHAT_API_KEY not found. Falling back to GOOGLE_API_KEY for Chatbot.")
-    chat_key = get_local_key("GOOGLE_API_KEY")
+def _alias(name: str) -> str:
+    return "redacted_" + hashlib.sha256(name.encode()).hexdigest()[:6]
 
-print(f"   🔧 [Config]: Initializing llm_chat with model='gemini-3-flash-preview'")
-llm_chat = ChatGoogleGenerativeAI(
-    model="gemini-3-flash-preview",
-    temperature=0.4, 
-    google_api_key=chat_key
-)
-print(f"   ✅ [Config]: llm_chat initialized successfully.")
-
-# Initialize Embeddings with Explicit Key from File (Using Primary Key)
-embeddings = GoogleGenerativeAIEmbeddings(
-    model="models/embedding-001",
-    google_api_key=get_local_key("GOOGLE_API_KEY")
-)
-
-# --- Fallback Logic ---
-
-def fallback_gemini_rapidapi(messages: List[BaseMessage]) -> str:
-    """
-    Fallback to RapidAPI Gemini Pro if the main API fails.
-    """
-    print("   ⚠️  [LLM]: Primary API failed. Attempting RapidAPI fallback...")
-    
-    url = "https://gemini-pro-ai.p.rapidapi.com/"
-    
-    # Convert LangChain messages to Gemini/RapidAPI format
-    contents_parts = []
-    
-    system_instruction = ""
-    
-    for msg in messages:
-        if isinstance(msg, SystemMessage):
-            system_instruction += f"{msg.content}\n\n"
-        elif isinstance(msg, HumanMessage):
-            role = "user"
-            text = msg.content
-            # Prepend system instruction to the first user message if present
-            if system_instruction:
-                text = f"System Instruction:\n{system_instruction}\n\nUser Question:\n{text}"
-                system_instruction = "" # Clear it after use
-            
-            contents_parts.append({
-                "role": role,
-                "parts": [{"text": text}]
-            })
-        elif isinstance(msg, AIMessage):
-             contents_parts.append({
-                "role": "model",
-                "parts": [{"text": msg.content}]
-            })
-
-    payload = { "contents": contents_parts }
-    
-    headers = {
-        'x-rapidapi-key': "03f51152d6mshde2289b8bd9eeaap1589f3jsn32e6b69226f4",
-        'x-rapidapi-host': "gemini-pro-ai.p.rapidapi.com",
-        'Content-Type': "application/json"
-    }
-
-    try:
-        response = requests.post(url, json=payload, headers=headers)
-        response.raise_for_status()
-        data = response.json()
-        answer = data.get('candidates', [{}])[0].get('content', {}).get('parts', [{}])[0].get('text', '')
-        if not answer:
-             print(f"   ❌ [Fallback]: Unexpected response format: {data}")
-             raise ValueError("Empty response from RapidAPI")
-             
-        print("   ✅ [Fallback]: Success.")
-        return answer
-        
-    except Exception as e:
-        print(f"   ❌ [Fallback]: RapidAPI also failed: {e}")
-        raise e
-
-def invoke_llm_with_fallback(messages: List[BaseMessage], is_chat=False):
-    """Synchronous wrapper"""
-    target_llm = llm_chat if is_chat else llm_agent
-    model_name = 'gemini-3-flash-preview'
-    print(f"   📨 [LLM]: Invoking model='{model_name}' (is_chat={is_chat})")
-    try:
-        response = target_llm.invoke(messages)
-        print(f"   ✅ [LLM]: Model '{model_name}' responded successfully.")
-        
-        # Patch for Gemini 3 Preview returning list content
-        if isinstance(response.content, list):
-            text_parts = [part.get("text", "") for part in response.content if "text" in part]
-            response.content = "".join(text_parts)
-            
-        return response
-    except Exception as e:
-        print(f"   ❌ [LLM Error]: Model '{model_name}' FAILED with: {type(e).__name__}: {e}")
-        traceback.print_exc()
-        
-        err_str = str(e).lower()
-        if any(x in err_str for x in ["400", "429", "500", "resourceexhausted", "quota", "getaddrinfo", "404", "not found", "invalid"]):
-            content = fallback_gemini_rapidapi(messages)
-            return AIMessage(content=content)
-        raise e
-
-async def invoke_llm_with_fallback_async(messages: List[BaseMessage], is_chat=False):
-    """Async wrapper"""
-    target_llm = llm_chat if is_chat else llm_agent
-    model_name = 'gemini-3-flash-preview'
-    print(f"   📨 [LLM Async]: Invoking model='{model_name}' (is_chat={is_chat})")
-    try:
-        response = await target_llm.ainvoke(messages)
-        print(f"   ✅ [LLM Async]: Model '{model_name}' responded successfully.")
-        
-        # Patch for Gemini 3 Preview returning list content
-        if isinstance(response.content, list):
-            text_parts = [part.get("text", "") for part in response.content if "text" in part]
-            response.content = "".join(text_parts)
-            
-        return response
-    except Exception as e:
-        print(f"   ❌ [LLM Async Error]: Model '{model_name}' FAILED with: {type(e).__name__}: {e}")
-        traceback.print_exc()
-        
-        err_str = str(e).lower()
-        if any(x in err_str for x in ["400", "429", "500", "resourceexhausted", "quota", "getaddrinfo", "404", "not found", "invalid"]):
-            loop = asyncio.get_running_loop()
-            content = await loop.run_in_executor(None, fallback_gemini_rapidapi, messages)
-            return AIMessage(content=content)
-        raise e
-
-# --- Nodes ---
 
 def privacy_guardrail(state: AgentState):
-    """
-    Agent 2: Privacy Guardrail
-    Checks if metadata contains explicit PII leaks before proceeding.
-    """
-    print("\n🔹 [Privacy Guardrail Agent]: Scanning metadata for PII violations...")
-    
-    metadata = state["metadata"]
-    columns = metadata.get("columns", {})
-    
-    pii_keywords = ["ssn", "password", "social_security"]
-    found_pii = [col for col in columns if any(k in col.lower() for k in pii_keywords)]
-    
-    if found_pii:
-        msg = f"ALERT: Potential PII detected in columns: {found_pii}. Metadata redacted."
-        print(f"   ⚠️  [Privacy Guardrail]: {msg}")
-    else:
-        msg = "Metadata approved. No explicit raw PII keys found."
-        print(f"   ✅ [Privacy Guardrail]: {msg}")
-        
-    return {"privacy_check": msg}
+    cols = state["metadata"].get("columns", {})
+    sensitive = [c for c in cols if matches(c, CONCEPTS["special_category"]) or matches(c, CONCEPTS["credential"])]
+    redactions = {c: _alias(c) for c in sensitive}
+    msg = (f"{len(sensitive)} sensitive column name(s) pseudonymised before model access."
+           if sensitive else "Metadata approved. No sensitive schema names found.")
+    print(f"🔹 [Privacy Guardrail]: {msg}")
+    return {"privacy_check": msg, "redactions": redactions}
+
 
 def metadata_analyst(state: AgentState):
-    """
-    Agent 3: Metadata Analyst
-    Identifies the dataset context (KYC, Transactions, etc.).
-    """
-    print("\n🔹 [Metadata Analyst Agent]: Classifying dataset context...")
-    
-    columns = list(state["metadata"].get("columns", {}).keys())
-    col_str = ", ".join(columns).lower()
-    
-    if "kyc" in col_str or "passport" in col_str:
-        context = "KYC / Identity Data"
-    elif "amount" in col_str and "date" in col_str:
-        context = "Financial Transaction Data"
+    from core.rules_engine import RulesEngine
+    eng = RulesEngine(state["metadata"])
+    has = lambda c: bool(eng.resolve(c)[0])  # noqa: E731
+    if eng.by_value("pan") or eng.by_name("pan") or eng.by_name("cvv"):
+        ctx = "Cardholder / Payment Card Data"
+    elif has("kyc_strict") and (eng.by_name("address") or eng.by_name("pii")):
+        ctx = "KYC / Identity Data"
+    elif has("amount") and has("temporal") and eng.by_name("ledger"):
+        ctx = "Financial Ledger"
+    elif has("amount") and has("temporal"):
+        ctx = "Financial Transaction Data"
     else:
-        context = "General Financial Data"
-        
-    print(f"   📊 [Metadata Analyst]: Dataset classified as '{context}'.")
-    return {"dataset_type": context}
+        ctx = "General Financial Data"
+    print(f"🔹 [Metadata Analyst]: {ctx}")
+    return {"dataset_type": ctx}
+
 
 def insights_agent(state: AgentState):
-    """
-    Agent 5: Insights & Visualization Agent
-    Interprets the scores to find key trends.
-    """
-    print("\n🔹 [Insights Agent]: analyzing scoring trends...")
-    
     scores = state["scores"]
-    health = scores.get("health_score", 0)
-    failed_dims = [k for k, v in scores.get("dimension_scores", {}).items() if v < 100]
-    
-    insight = f"Health Score is {health}/100."
-    if failed_dims:
-         insight += f" Primary issues found in: {', '.join(failed_dims)}."
-    else:
-         insight += " Data is pristine."
-         
-    print(f"   📈 [Insights Agent]: {insight}")
+    fails = failing_rules(scores)
+    ranked = sorted(fails.items(), key=lambda kv: kv[1]["weight"] * (100 - (kv[1]["score"] or 0)), reverse=True)
+    top = ", ".join(f"{k} (-{round(v['weight'] * (100 - (v['score'] or 0)) / 100, 1)} pts)" for k, v in ranked[:5])
+    weak = [k for k, v in scores.get("dimension_scores", {}).items() if v is not None and v < 80]
+    insight = (f"Score {scores.get('health_score')}/100 at {scores.get('coverage')}% coverage. "
+               + (f"Largest losses: {top}. " if top else "No failing rules. ")
+               + (f"Weak dimensions: {', '.join(weak)}." if weak else ""))
     return {"insights": insight}
 
+
+def _redact_text(text: str, redactions: dict) -> str:
+    for real, alias in redactions.items():
+        text = text.replace(real, alias)
+    return text
+
+
 def advisory_agent(state: AgentState):
-    """
-    Agent 6: Advisory Agent
-    Generates the final JSON output with remediation steps.
-    """
-    print("\n🔹 [Advisory Agent]: Generating remediation plan...")
-    
-    scores = state["scores"]
-    metadata = state["metadata"]
-    context = state["dataset_type"]
-    insights = state["insights"]
-    standard = state.get("compliance_standard", "General Transaction")
-    
-    system_prompt = f"""You are an Expert Financial Compliance Advisor.
-    Compliance Standard: {standard}
-    Context: {context}
-    Insights: {insights}
-    
-    Role: Analyze the following scores and rule details to generate a prioritized remediation plan SPECIFICALLY for {standard} compliance.
-    
-    **Priority Logic**:
-    - **CRITICAL**: Security gaps (PCI DSS, PII), Major Fraud risks, Clear Regulatory violations.
-    - **HIGH**: Financial Inaccuracies (Negative amounts, Currency mismatches), Missing required fields.
-    - **MEDIUM**: Data Hygiene (Date formats, Consistency), Operational warnings.
-    - **LOW**: Optimization suggestions.
+    scores, standard = state["scores"], state.get("compliance_standard", "General Transaction")
+    if not llm_available():
+        return {"analysis": deterministic_analysis(scores, standard, "No GOOGLE_API_KEY configured; "
+                                                   "deterministic remediation plan used.")}
+    fails = failing_rules(scores)
+    red = state.get("redactions", {})
+    failing_view = {k: {"score": v["score"], "weight": v["weight"], "dimension": v["dimension"],
+                        "kind": v["kind"], "details": _redact_text(v["details"], red)} for k, v in fails.items()}
+    system_prompt = f"""You are an expert financial compliance advisor.
+Compliance standard: {standard}
+Dataset context: {state['dataset_type']}
+Deterministic insights: {_redact_text(state['insights'], red)}
 
-    Output strictly valid JSON:
-    {{
-        "executive_summary": "One sentence overview focusing on {standard} adherence.",
-        "risk_assessment": "Short paragraph on {standard} compliance risks.",
-        "remediation_steps": [
-            {{"issue": "Brief issue title", "action": "Specific fix action", "priority": "CRITICAL/HIGH/MEDIUM/LOW"}}
-        ]
-    }}
-    
-    **Important**: Sort the 'remediation_steps' array so 'CRITICAL' items appear first, followed by 'HIGH', then 'MEDIUM'.
-    """
-    
-    user_message = f"""
-    Scores: {json.dumps(scores['dimension_scores'], indent=2)}
-    Failed Rules: {[k for k,v in scores['rule_results'].items() if not v['passed']]}
-    """
-    
-    messages = [
-        SystemMessage(content=system_prompt),
-        HumanMessage(content=user_message)
-    ]
-    
+The scores and verdicts below were computed by a deterministic rules engine and are FINAL.
+Do not restate different numbers. Do not claim any rule passed or failed unless it appears below.
+
+Priority: CRITICAL = security/PII/prohibited storage; HIGH = financial inaccuracy, missing required
+fields; MEDIUM = hygiene/consistency; LOW = optimisation.
+
+Return strictly valid JSON:
+{{"executive_summary": "one sentence on {standard} adherence",
+  "risk_assessment": "short paragraph",
+  "remediation_steps": [{{"issue": "...", "action": "specific fix", "priority": "CRITICAL|HIGH|MEDIUM|LOW",
+                          "rule_ids": ["exact failing rule id(s) this step fixes"]}}]}}
+Sort steps CRITICAL first. Every step MUST cite at least one failing rule id."""
+    user = (f"Overall score: {scores.get('health_score')}/100 (coverage {scores.get('coverage')}%)\n"
+            f"Dimension scores: {json.dumps(scores.get('dimension_scores', {}))}\n"
+            f"Failing rules: {json.dumps(failing_view, indent=1)}")
     try:
-        # Use Fallback Wrapper (FALSE = Use llm_agent)
-        response = invoke_llm_with_fallback(messages, is_chat=False)
-        content = response.content.replace("```json", "").replace("```", "").strip()
-        analysis_json = json.loads(content)
-        print("   ✅ [Advisory Agent]: Plan generated successfully.")
-        return {"analysis": analysis_json}
+        resp = invoke_llm_with_fallback([SystemMessage(content=system_prompt), HumanMessage(content=user)])
+        content = resp.content.replace("```json", "").replace("```", "").strip()
+        m = re.search(r"\{.*\}", content, re.S)
+        analysis = json.loads(m.group(0) if m else content)
+        analysis["generated_by"] = "llm"
+        # restore real column names for the (local) user
+        txt = json.dumps(analysis)
+        for real, alias in red.items():
+            txt = txt.replace(alias, real)
+        return {"analysis": json.loads(txt)}
     except Exception as e:
-        print(f"   ❌ [Advisory Agent]: Error generating plan: {e}")
-        return {"analysis": {
-            "executive_summary": "Error generating advice.",
-            "risk_assessment": "LLM Failure",
-            "remediation_steps": []
-        }}
+        traceback.print_exc()
+        return {"analysis": deterministic_analysis(scores, standard, f"Model unavailable ({type(e).__name__}); "
+                                                   "deterministic remediation plan used.")}
 
-# --- Graph Construction ---
+
+_SCORE_CLAIM = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*(?:/\s*100|%|\s*out of 100)", re.I)
+
+
+def narrative_verifier(state: AgentState):
+    """Mechanical grounding of the narrative against the verdict set V."""
+    analysis = dict(state["analysis"])
+    scores = state["scores"]
+    rules = scores.get("rule_results", {})
+    fails = failing_rules(scores)
+    kept, dropped, ungrounded = [], [], 0
+    for step in analysis.get("remediation_steps", []) or []:
+        ids = [i for i in (step.get("rule_ids") or []) if isinstance(i, str)]
+        bad = [i for i in ids if i not in fails]
+        good = [i for i in ids if i in fails]
+        if ids and not good:
+            dropped.append({"issue": step.get("issue"), "cited": ids,
+                            "reason": "cites rules that passed or do not exist"})
+            continue
+        step = {**step, "rule_ids": good, "grounded": bool(good),
+                "source": step.get("source") or ("deterministic" if analysis.get("generated_by") == "deterministic" else "llm")}
+        if bad:
+            step["removed_citations"] = bad
+        if not good:
+            ungrounded += 1
+        if step.get("priority") not in PRIORITY_ORDER:
+            step["priority"] = "MEDIUM"
+        kept.append(step)
+
+    cited = {i for s in kept for i in s.get("rule_ids", [])}
+    must = [k for k, v in fails.items() if _priority(k, v) == "CRITICAL" and k not in cited]
+    injected = deterministic_steps(scores, only=set(must))
+    for s in injected:
+        s.update({"source": "verifier", "grounded": True})
+    kept = injected + kept
+    kept.sort(key=lambda s: PRIORITY_ORDER.get(s.get("priority"), 9))
+
+    # numeric claims in prose must match the computed score (±0.5) or a dimension/rule score
+    allowed = {round(float(scores.get("health_score") or 0), 1), round(float(scores.get("binary_score") or 0), 1),
+               round(float(scores.get("coverage") or 0), 1)}
+    allowed |= {round(float(v), 1) for v in (scores.get("dimension_scores") or {}).values() if v is not None}
+    allowed |= {round(float(v["score"]), 1) for v in rules.values() if v.get("score") is not None}
+    prose = f"{analysis.get('executive_summary', '')} {analysis.get('risk_assessment', '')}"
+    bad_numbers = [c for c in _SCORE_CLAIM.findall(prose)
+                   if not any(abs(float(c) - a) <= 0.5 for a in allowed)]
+    passing_named = [k for k in rules if k in prose and rules[k].get("passed")
+                     and re.search(rf"{k}[^.]*\b(fail|violat|missing)", prose, re.I)]
+
+    analysis["remediation_steps"] = kept
+    analysis["grounding"] = {
+        "verified": not dropped and not bad_numbers and not passing_named,
+        "steps_checked": len(kept) - len(injected) + len(dropped),
+        "steps_dropped": dropped,
+        "critical_injected": [s["rule_ids"][0] for s in injected],
+        "ungrounded_steps": ungrounded,
+        "unsupported_numbers": bad_numbers,
+        "contradicted_rules": passing_named,
+        "failing_rules_covered": round(len(cited | set(must)) / max(len(fails), 1) * 100, 1),
+    }
+    analysis["opinion"] = opinion_for(scores.get("health_score"))
+    print(f"🔹 [Narrative Verifier]: {analysis['grounding']}")
+    return {"analysis": analysis}
+
 
 workflow = StateGraph(AgentState)
-
-# Add Nodes
-workflow.add_node("privacy_guardrail", privacy_guardrail)
-workflow.add_node("metadata_analyst", metadata_analyst)
-workflow.add_node("insights_agent", insights_agent)
-workflow.add_node("advisory_agent", advisory_agent)
-
-# Define Edge flow
+for _name, _fn in (("privacy_guardrail", privacy_guardrail), ("metadata_analyst", metadata_analyst),
+                   ("insights_agent", insights_agent), ("advisory_agent", advisory_agent),
+                   ("narrative_verifier", narrative_verifier)):
+    workflow.add_node(_name, _fn)
 workflow.set_entry_point("privacy_guardrail")
 workflow.add_edge("privacy_guardrail", "metadata_analyst")
 workflow.add_edge("metadata_analyst", "insights_agent")
 workflow.add_edge("insights_agent", "advisory_agent")
-workflow.add_edge("advisory_agent", END)
-
+workflow.add_edge("advisory_agent", "narrative_verifier")
+workflow.add_edge("narrative_verifier", END)
 app = workflow.compile()
 
+
 async def run_advisory_agent(scores: dict, metadata: dict, standard: str = "General Transaction") -> dict:
-    """
-    Entry point to run the multi-agent system.
-    """
-    print(f"\n--- 🤖 Starting Multi-Agent Compliance Analysis ({standard}) ---")
-    
-    initial_state = {
-        "scores": scores,
-        "metadata": metadata,
-        "privacy_check": "",
-        "dataset_type": "",
-        "insights": "",
-        "analysis": {},
-        "compliance_standard": standard
-    }
-    
-    result = await app.ainvoke(initial_state)
-    print("--- 🏁 Agent Workflow Complete ---\n")
-    return result["analysis"]
+    state = {"scores": scores, "metadata": metadata, "privacy_check": "", "redactions": {},
+             "dataset_type": "", "insights": "", "analysis": {}, "compliance_standard": standard}
+    result = await app.ainvoke(state)
+    analysis = result["analysis"]
+    analysis["dataset_type"] = result["dataset_type"]
+    analysis["privacy_check"] = result["privacy_check"]
+    analysis["pipeline"] = ["privacy_guardrail", "metadata_analyst", "insights_agent",
+                            "advisory_agent", "narrative_verifier"]
+    return analysis
 
-def build_compliance_rag(scores: dict, metadata: dict) -> FAISS:
-    """
-    Builds an ephemeral vector store from the safe parts of the analysis.
-    Explicitly excludes raw rows.
-    """
-    docs = []
-    
-    # 1. High Level Scores
-    docs.append(Document(page_content=f"Overall Health Score: {scores.get('health_score')}/100", metadata={"source": "scores"}))
-    
-    # 2. Dimension Scores
-    for dim, score in scores.get("dimension_scores", {}).items():
-        docs.append(Document(page_content=f"{dim} dimension score: {score}/100", metadata={"source": "dimension"}))
-        
-    # 3. Rule Results
-    for rule, result in scores.get("rule_results", {}).items():
-        status = "PASSED" if result['passed'] else "FAILED"
-        content = f"Rule '{rule}' {status}. Score: {result['score']}. Details: {result['details']}"
-        docs.append(Document(page_content=content, metadata={"source": "rule_result"}))
-        
-    # 4. Metadata (Safe Columns Only)
-    columns = list(metadata.get("columns", {}).keys())
-    docs.append(Document(page_content=f"Dataset has {metadata.get('total_rows')} rows and {metadata.get('total_columns')} columns.", metadata={"source": "metadata"}))
-    docs.append(Document(page_content=f"Column names in the dataset: {', '.join(columns)}", metadata={"source": "metadata"}))
-    
-    vectorstore = FAISS.from_documents(docs, embeddings)
-    return vectorstore
 
-async def chat_about_dataset(question: str, context: dict) -> str:
-    """
-    Unrestricted Chat: Provides full dataset context to the LLM.
-    Acts as an Independent Auditor answering questions.
-    """
+# ---------------------------------------------------------------------------
+# Independent-auditor chat
+# ---------------------------------------------------------------------------
+async def chat_about_dataset(question: str, context: dict, history: list | None = None) -> str:
     scores = context.get("scores", {})
     metadata = context.get("metadata", {})
     analysis = context.get("analysis", {})
-    
-    # Construct Full Context (No RAG extraction)
-    # We dump the entire relevant JSON structure so the LLM has "whole data on the page"
-    full_context_data = {
-        "report_summary": {
-            "health_score": scores.get("health_score"),
-            "dataset_classification": context.get("dataset_type", "Unknown"),
-            "row_count": metadata.get("total_rows"),
-            "column_count": metadata.get("total_columns")
-        },
-        "dimension_breakdown": scores.get("dimension_scores", {}),
-        "detailed_rule_results": scores.get("rule_results", {}),
-        "ai_risk_assessment": analysis.get("risk_assessment", "Not available"),
-        "ai_remediation_plan": analysis.get("remediation_steps", []),
-        "columns": list(metadata.get("columns", {}).keys())
+    cols = list(metadata.get("columns", {}).keys())
+    red = {c: _alias(c) for c in cols if matches(c, CONCEPTS["special_category"]) or matches(c, CONCEPTS["credential"])}
+    data = {
+        "standard": context.get("standard", "General Transaction"),
+        "health_score": scores.get("health_score"),
+        "binary_score": scores.get("binary_score"),
+        "coverage": scores.get("coverage"),
+        "opinion": opinion_for(scores.get("health_score")),
+        "rows": metadata.get("total_rows"), "columns": [red.get(c, c) for c in cols],
+        "dimension_scores": scores.get("dimension_scores", {}),
+        "rule_results": {k: {x: v.get(x) for x in ("passed", "assessable", "score", "weight", "dimension", "details")}
+                         for k, v in scores.get("rule_results", {}).items()},
+        "remediation": analysis.get("remediation_steps", []),
+        "grounding": analysis.get("grounding", {}),
     }
-    
-    context_str = json.dumps(full_context_data, indent=2)
-
-    # Auditor Persona System Prompt
-    system_prompt = """You are the 'FinAUDIT Independent Auditor', an expert AI agent responsible for explaining the results of a financial data compliance audit.
-
-    Your Mandate:
-    1. **Full Transparency**: You have access to the COMPLETE audit report. Answer ANY question related to the data quality, scores, rules, or specific failures. Do not restrict information.
-    2. **Persona**: Professional, objective, and authoritative (like a CPA or Auditor). use phrases like "based on our analysis", "the audit evidence suggests".
-    3. **Grounding**: strictly base your answers on the provided 'Context JSON'.
-    4. **Format**: Use Markdown (Bold, Lists, Tables) to present data clearly.
-    
-    If asked about the 'opinion', derive it from the Health Score (Unqualified if > 90, Qualified if 70-90, Adverse if < 70).
-    """
-    
-    messages = [
-        SystemMessage(content=system_prompt),
-        HumanMessage(content=f"Context JSON:\n{context_str}\n\nUser Question: {question}")
-    ]
-    
+    ctx = _redact_text(json.dumps(data, indent=1), red)
+    if not llm_available():
+        fails = failing_rules(scores)
+        return (f"**Offline auditor mode** (no model key configured).\n\n"
+                f"- Score: **{data['health_score']}/100** ({data['opinion']} opinion), coverage {data['coverage']}%\n"
+                f"- Failing rules ({len(fails)}): " + (", ".join(f"`{k}`" for k in fails) or "none"))
+    system = """You are the FinAUDIT Independent Auditor. Answer strictly from the Context JSON.
+Scores and verdicts are computed by deterministic code and are final; never invent numbers.
+If a rule is "assessable": false, say it could not be evaluated from metadata rather than calling it passed.
+Use Markdown (bold, lists, tables). Opinion bands: Unqualified >= 90, Qualified 70-90, Adverse < 70."""
+    msgs = [SystemMessage(content=system)]
+    for turn in (history or [])[-6:]:
+        if turn.get("role") == "user":
+            msgs.append(HumanMessage(content=str(turn.get("text", ""))[:2000]))
+        elif turn.get("role") == "assistant":
+            msgs.append(AIMessage(content=str(turn.get("text", ""))[:2000]))
+    msgs.append(HumanMessage(content=f"Context JSON:\n{ctx}\n\nQuestion: {question}"))
     try:
-        # Use Fallback Async Wrapper (TRUE = Use llm_chat)
-        response = await invoke_llm_with_fallback_async(messages, is_chat=True)
-        return response.content
+        resp = await invoke_llm_with_fallback_async(msgs, is_chat=True)
+        out = resp.content
+        for real, alias in red.items():
+            out = out.replace(alias, real)
+        return out
     except Exception as e:
-        return f"Auditor Error: {str(e)}"
+        return f"Auditor error: {e}"

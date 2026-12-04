@@ -1,101 +1,44 @@
-import React from 'react';
+import Icon from './Icon';
 
-const Layout = ({ children, onReset, onExport, hasData }) => {
-    return (
-        <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-            <header style={{
-                background: 'rgba(255, 255, 255, 0.8)',
-                backdropFilter: 'blur(16px)',
-                WebkitBackdropFilter: 'blur(16px)',
-                borderBottom: '1px solid var(--color-border)',
-                position: 'sticky',
-                top: 0,
-                zIndex: 50,
-                boxShadow: 'var(--shadow-sm)'
-            }}>
-                <div className="container flex-between" style={{ padding: '1rem 2rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                        <div style={{
-                            width: 40, height: 40,
-                            background: 'var(--gradient-primary)',
-                            borderRadius: 10,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: 'white',
-                            fontSize: '1.25rem',
-                            fontWeight: 'bold',
-                            boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)'
-                        }}>
-                            F
-                        </div>
-                        <h3 style={{
-                            margin: 0,
-                            fontSize: '1.5rem',
-                            fontWeight: 800,
-                            background: 'var(--gradient-primary)',
-                            WebkitBackgroundClip: 'text',
-                            WebkitTextFillColor: 'transparent',
-                            letterSpacing: '-0.02em',
-                            backgroundClip: 'text'
-                        }}>
-                            FinAUDIT
-                        </h3>
-                    </div>
-                    <nav style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                        {hasData && (
-                            <button
-                                onClick={onExport}
-                                className="btn"
-                                style={{
-                                    background: 'var(--color-bg-card)',
-                                    border: '1px solid var(--color-border)',
-                                    color: 'var(--color-text-main)',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '0.5rem'
-                                }}
-                            >
-                                <span>📄</span> Export Report
-                            </button>
-                        )}
-
-                        {hasData && (
-                            <button
-                                onClick={onReset}
-                                className="btn btn-primary"
-                                style={{ padding: '0.6rem 1.5rem', fontSize: '0.9rem' }}
-                            >
-                                <span>+</span> New Scan
-                            </button>
-                        )}
-
-                        {!hasData && (
-                            <a href="#" style={{ textDecoration: 'none', color: 'var(--color-primary)', fontWeight: 600 }}>Home</a>
-                        )}
-                    </nav>
-                </div>
-            </header>
-
-            <main style={{ flex: 1, padding: '2rem 0' }}>
-                {children}
-            </main>
-
-            <footer style={{
-                borderTop: '1px solid var(--color-border)',
-                background: 'rgba(255,255,255,0.4)',
-                padding: '3rem 0',
-                marginTop: 'auto',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)'
-            }}>
-                <div className="container" style={{ textAlign: 'center', color: 'var(--color-text-muted)', fontSize: '0.9rem' }}>
-                    <div style={{ marginBottom: '1rem', fontWeight: 600, color: 'var(--color-text-main)' }}>FinAUDIT System</div>
-                    Metadata-only processing • Secure & Private • Powered by Gemini AI
-                </div>
-            </footer>
-        </div>
-    );
-};
+const Layout = ({ children, hasData, isDark, onToggleTheme, onReset, onExportPDF, onExportJSON }) => (
+  <div className="shell">
+    <header className="topbar">
+      <div className="wrap topbar-inner">
+        <button className="brand btn-ghost" onClick={onReset} style={{ border: 0, background: 'none', cursor: 'pointer', color: 'var(--text)', padding: 0 }}
+          aria-label="FinAUDIT home">
+          <span className="brand-mark">F</span>
+          FinAUDIT <small>v2</small>
+        </button>
+        <nav className="row" style={{ gap: 8 }}>
+          {hasData && (
+            <>
+              <button className="btn btn-sm hide-sm" onClick={onExportJSON} title="Download the signed report as JSON">
+                <Icon name="download" size={14} /> Signed JSON
+              </button>
+              <button className="btn btn-sm" onClick={onExportPDF} aria-label="Download PDF report">
+                <Icon name="file" size={14} /><span className="hide-sm">PDF report</span>
+              </button>
+              <button className="btn btn-sm btn-primary" onClick={onReset} aria-label="New audit">
+                <Icon name="plus" size={14} /><span className="hide-sm">New audit</span>
+              </button>
+            </>
+          )}
+          <button className="btn btn-sm icon-btn btn-ghost" onClick={onToggleTheme} aria-label="Toggle dark mode" title="Toggle theme">
+            <Icon name={isDark ? 'sun' : 'moon'} size={16} />
+          </button>
+        </nav>
+      </div>
+    </header>
+    <main className="main">
+      <div className="wrap">{children}</div>
+    </main>
+    <footer className="footer">
+      <div className="wrap">
+        <span>FinAUDIT · metadata-only · deterministic verdicts · RSA-PSS signed</span>
+        <span>Raw records never leave the upload request.</span>
+      </div>
+    </footer>
+  </div>
+);
 
 export default Layout;

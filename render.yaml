@@ -11,3 +11,12 @@ services:
         sync: false
       - key: GOOGLE_CHAT_API_KEY
         sync: false
+      # Phase 2: inject the attestation key so signatures survive restarts
+      # (PEM or base64-encoded PEM). Without it a new key is generated per boot.
+      - key: FINAUDIT_PRIVATE_KEY
+        sync: false
+      # Optional proxy fallback for the model call (only used if set)
+      - key: RAPIDAPI_KEY
+        sync: false
+      - key: FINAUDIT_MAX_UPLOAD_MB
+        value: 50

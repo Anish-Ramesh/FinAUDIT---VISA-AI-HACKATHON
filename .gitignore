@@ -15,3 +15,10 @@ npm-debug.log
 dist/
 build/
 backend/static/
+
+# Phase 2: never commit signing keys or runtime ledgers
+backend/keys/
+backend/data/
+backend/tests/_ledger_test.jsonl
+backend/benchmarks/results_full.log
+.pytest_cache/
