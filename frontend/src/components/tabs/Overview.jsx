@@ -49,8 +49,22 @@ const Overview = ({ report, onTab }) => {
     .sort((a, b) => b.loss - a.loss);
   const steps = analysis.remediation_steps || [];
 
+  const blockers = scores.blockers || [];
+  const market = report.market_context;
+  const cites = analysis.citations || {};
+
   return (
     <div className="stack" style={{ gap: 16 }}>
+      {blockers.length > 0 && (
+        <div className="callout callout-fail">
+          <Icon name="alert" />
+          <div>
+            <b>{blockers.length} blocker{blockers.length > 1 ? 's' : ''} — opinion forced to Adverse.</b>
+            <span className="muted"> Prohibited data cannot be offset by partial credit elsewhere: </span>
+            {blockers.map(b => <span key={b} className="chip chip-fail chip-mono" style={{ marginLeft: 4 }}>{b}</span>)}
+          </div>
+        </div>
+      )}
       <div className="grid g-hero">
         <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, textAlign: 'center' }}>
           <span className="eyebrow">{standard}</span>
@@ -114,7 +128,10 @@ const Overview = ({ report, onTab }) => {
               <div className="card-sub">{analysis.dataset_type || 'Dataset'} · {analysis.privacy_check}</div>
             </div>
           </div>
-          <span className="chip chip-brand">{analysis.generated_by === 'llm' ? 'Gemini advisory' : 'Deterministic advisory'}</span>
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <span className="chip chip-brand">{analysis.generated_by === 'llm' ? `Gemini · ${analysis.output_mode || 'structured'}` : 'Deterministic advisory'}</span>
+            <span className="chip chip-outline">{(analysis.pipeline || []).length || 7}-node pipeline</span>
+          </div>
         </div>
         <div className="grid g-ai">
           <div className="stack" style={{ gap: 12 }}>
@@ -143,6 +160,11 @@ const Overview = ({ report, onTab }) => {
                     <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>{s.action}</div>
                     <div className="row-wrap" style={{ marginTop: 6, gap: 6 }}>
                       {(s.rule_ids || []).map(id => <span key={id} className="chip chip-mono chip-outline">{id}</span>)}
+                      {(s.citations || []).map(c => {
+                        const clause = Object.values(cites).flat().find(x => x.id === c);
+                        return <span key={c} className="chip chip-brand" title={clause ? `${clause.title}: ${clause.summary}` : c}>
+                          <Icon name="book" size={11} /> {c}</span>;
+                      })}
                       {s.source === 'verifier' && <span className="chip chip-warn">added by verifier</span>}
                     </div>
                   </div>
@@ -152,6 +174,29 @@ const Overview = ({ report, onTab }) => {
           </div>
         </div>
       </div>
+
+      {market && !market.error && (
+        <div className="card">
+          <div className="card-h">
+            <div className="row">
+              <div className="feature-ic"><Icon name="globe" /></div>
+              <div>
+                <div className="card-t">Volume normalised to USD</div>
+                <div className="card-sub">Per-currency totals (groups under 10 rows pooled) × live ECB / market rates via Apizie</div>
+              </div>
+            </div>
+            <span className="kpi-v num" style={{ fontSize: 22 }}>${Number(market.total_usd).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+          </div>
+          <div className="row-wrap" style={{ gap: 6 }}>
+            {Object.entries(market.by_currency_usd || {}).map(([c, v]) => (
+              <span key={c} className="chip chip-outline num">{c} ≈ ${Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+            ))}
+          </div>
+          <p className="faint" style={{ fontSize: 11.5, marginTop: 8 }}>
+            Rates {market.rates_date ? `of ${market.rates_date} ` : ''}from {(market.sources || []).map(s => s.provider).join(', ')} — informational, not part of any verdict.
+          </p>
+        </div>
+      )}
 
       <div className="grid g-2">
         <div className="card">
@@ -181,7 +226,9 @@ const Overview = ({ report, onTab }) => {
               ['db', `Profiled ${report.metadata.total_rows?.toLocaleString()} rows into a ${(JSON.stringify(report.metadata).length / 1024).toFixed(1)} KB projection`, timings.profile_ms ? `${fmt(timings.profile_ms, 0)} ms` : ''],
               ['list', `${Object.keys(scores.rule_results).length} deterministic rules evaluated`, `${fmt(timings.engine_ms, 2)} ms`],
               ['shield', 'Sensitive column names pseudonymised before model access', ''],
-              ['spark', `Remediation by ${analysis.generated_by === 'llm' ? 'Gemini' : 'templates'}, then mechanically verified`, ''],
+              ['book', `${Object.keys(cites).length} failing rule(s) grounded in regulatory clauses (BM25 retrieval)`, ''],
+              ['spark', `Remediation by ${analysis.generated_by === 'llm' ? `Gemini (${analysis.models?.reasoning || 'reasoning model'})` : 'templates'}, then mechanically verified`, ''],
+              ['code', 'SQL, Great Expectations and dbt fixes generated', ''],
               ['lock', `Signed RSA-PSS · ledger entry #${report.provenance?.ledger_seq ?? '—'}`, ''],
             ].map(([ic, t, v]) => (
               <div key={t} className="row" style={{ justifyContent: 'space-between' }}>

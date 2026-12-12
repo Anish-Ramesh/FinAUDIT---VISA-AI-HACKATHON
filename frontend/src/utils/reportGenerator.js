@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import QRCode from 'qrcode';
 
 // jsPDF's built-in fonts are Latin-1 only; strip characters they cannot render.
 const clean = (s) => String(s ?? '').replace(/[—–]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\xFF\n]/g, '');
@@ -10,7 +11,7 @@ const OPINION_TEXT = {
   Adverse: (f, s, std) => `We have audited the accompanying dataset "${f}" against the ${std} standard. Because of the significance of the matters described under Key Audit Matters, the data does not present fairly and does not comply with the standard (score ${s}/100).`,
 };
 
-export const generatePDF = (data) => {
+export const generatePDF = async (data) => {
   const doc = new jsPDF();
   const W = doc.internal.pageSize.width;
   const H = doc.internal.pageSize.height;
@@ -40,6 +41,7 @@ export const generatePDF = (data) => {
       ['Compliance score (graded)', `${scores.health_score}/100`, 'Binary pass score', `${scores.binary_score}/100`],
       ['Rule coverage', `${scores.coverage}%`, 'Rules pass / fail / n.a.', `${scores.rule_counts?.passed} / ${scores.rule_counts?.failed} / ${scores.rule_counts?.not_assessable}`],
       ['Rows x columns', `${data.metadata.total_rows?.toLocaleString()} x ${data.metadata.total_columns}`, 'Privacy mode', data.metadata.privacy_mode || 'standard'],
+      ['Blockers', (scores.blockers || []).length ? clean(scores.blockers.join(', ')) : 'none', 'Profiling engine', `${data.metadata.engine || '-'} / ${data.metadata.detector_mode || '-'}`],
     ],
     columnStyles: { 0: { fontStyle: 'bold', textColor: 90 }, 2: { fontStyle: 'bold', textColor: 90 } },
   });
@@ -51,6 +53,9 @@ export const generatePDF = (data) => {
   para('Every verdict and score in this report was computed by deterministic rules over a statistical projection of the dataset; raw records were discarded inside the upload request and were never visible to any language model. Rules whose evidence is not observable in metadata are excluded from the score and disclosed as coverage. The narrative below was produced separately and mechanically cross-checked against the verdict set.');
 
   if (analysis.risk_assessment) { heading('Key Audit Matters'); para(analysis.risk_assessment); }
+  if ((scores.blockers || []).length) {
+    para(`Blocker findings (${scores.blockers.join(', ')}) concern prohibited data and force an Adverse opinion regardless of the numeric score.`, 8.5);
+  }
   if (analysis.grounding) {
     const g = analysis.grounding;
     para(`Narrative verification: ${g.verified ? 'consistent with verdicts' : 'corrected by verifier'}; ${g.failing_rules_covered}% of failing rules covered; ${g.steps_dropped?.length || 0} unsupported step(s) removed; ${g.critical_injected?.length || 0} critical finding(s) added.`, 8.5);
@@ -61,9 +66,10 @@ export const generatePDF = (data) => {
     heading('Remediation Plan');
     autoTable(doc, {
       startY: y, theme: 'grid', headStyles: { fillColor: [40, 40, 52] }, styles: { fontSize: 8, cellPadding: 2 },
-      head: [['Priority', 'Issue', 'Action', 'Rules']],
-      body: steps.map(s => [s.priority, clean(s.issue), clean(s.action), clean((s.rule_ids || []).join(', '))]),
-      columnStyles: { 0: { cellWidth: 20, fontStyle: 'bold' }, 1: { cellWidth: 40 }, 3: { cellWidth: 40 } },
+      head: [['Priority', 'Issue', 'Action', 'Rules', 'Clauses']],
+      body: steps.map(s => [s.priority, clean(s.issue), clean(s.action), clean((s.rule_ids || []).join(', ')),
+        clean((s.citations || []).join('; '))]),
+      columnStyles: { 0: { cellWidth: 18, fontStyle: 'bold' }, 1: { cellWidth: 32 }, 3: { cellWidth: 32 }, 4: { cellWidth: 34 } },
     });
     y = doc.lastAutoTable.finalY + 8;
   }
@@ -96,13 +102,20 @@ export const generatePDF = (data) => {
   heading('Responsibilities');
   para("Management is responsible for the data and its governance. The auditor's responsibility is to express an opinion on the structural compliance posture of the dataset as observable from metadata; this is not a legal opinion and does not cover organisational controls.", 8.5);
 
-  ensure(40);
+  ensure(48);
   y += 4;
+  const verifyUrl = `${window.location.origin}/#verify=${provenance.fingerprint}`;
+  try {
+    const qr = await QRCode.toDataURL(verifyUrl, { margin: 0, width: 220 });
+    doc.addImage(qr, 'PNG', W - M - 30, y - 2, 30, 30);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(110);
+    doc.text('Scan to verify', W - M - 15, y + 31, { align: 'center' });
+  } catch { /* QR optional */ }
   doc.setDrawColor(120); doc.line(M, y, M + 70, y); y += 5;
   doc.setFont('times', 'italic'); doc.setFontSize(12); doc.setTextColor(20); doc.text('FinAUDIT Automated Systems', M, y); y += 8;
   doc.setFont('courier', 'normal'); doc.setFontSize(7); doc.setTextColor(90);
   [`Fingerprint (SHA-256): ${provenance.fingerprint}`, `Signature: RSA-PSS-SHA256, key id ${provenance.key_id}`,
-    `Ledger entry #${provenance.ledger_seq}: ${provenance.ledger_entry_hash}`, 'Verify: upload the signed JSON to the Trust tab or POST /api/verify'].forEach(l => {
+    `Ledger entry #${provenance.ledger_seq}: ${provenance.ledger_entry_hash}`, `Verify: ${verifyUrl}`].forEach(l => {
     doc.text(clean(l), M, y); y += 3.8;
   });
 

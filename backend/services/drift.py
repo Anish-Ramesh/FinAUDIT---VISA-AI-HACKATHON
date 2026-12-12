@@ -21,6 +21,13 @@ def _family(dtype: str) -> str:
     return "text"
 
 
+def _sensitive(name: str, s: dict) -> bool:
+    from core.vocab import matches_concept
+    return (any(matches_concept(name, c) for c in ("pii", "pan", "cvv", "track", "special_category", "credential"))
+            or s.get("pan_luhn_match_percentage", 0) >= 50 or s.get("email_match_percentage", 0) >= 80
+            or s.get("freetext_pii_percentage", 0) > 0)
+
+
 def compute_drift(baseline: dict, current: dict) -> dict:
     b = baseline.get("columns", {}) or {}
     c = current.get("columns", {}) or {}
@@ -42,6 +49,8 @@ def compute_drift(baseline: dict, current: dict) -> dict:
         br, cr = bu / brows, cu / crows
         if br and abs(cr - br) / br >= UNIQUE_SHIFT_RATIO:
             card_shift.append({"column": k, "baseline_ratio": round(br, 4), "current_ratio": round(cr, 4)})
+    new_sensitive = [k for k in added if _sensitive(k, c[k])]
+    newly_leaking = [k for k in c if k in b and not _sensitive(k, b[k]) and _sensitive(k, c[k])]
     changes = len(removed) + len(added) + len(type_changed) + len(null_shift) + len(card_shift)
     stable = len([k for k in b if k in c]) - len(type_changed)
     return {
@@ -53,5 +62,7 @@ def compute_drift(baseline: dict, current: dict) -> dict:
         "row_delta": current.get("total_rows", 0) - baseline.get("total_rows", 0),
         "change_count": changes,
         "stability": round(stable / max(len(b), 1) * 100, 2),
-        "breaking": bool(removed or type_changed),
+        "new_sensitive": new_sensitive,
+        "newly_sensitive": newly_leaking,
+        "breaking": bool(removed or type_changed or new_sensitive or newly_leaking),
     }

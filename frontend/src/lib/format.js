@@ -35,6 +35,8 @@ export const EVIDENCE_LABEL = {
   name: 'Column name',
   value: 'Value detector',
   'name+value': 'Name + value',
+  mapping: 'Analyst mapping',
+  'mapping+value': 'Mapping + value',
   none: 'No evidence',
 };
 
@@ -43,11 +45,17 @@ export const CONCEPT_LABEL = {
   address: 'Address', kyc_strict: 'KYC id', pii: 'Personal data', pan: 'Card number', cvv: 'CVV', track: 'Track data',
   masked: 'Masked/token', consent: 'Lawful basis', retention: 'Retention', audit: 'Audit trail',
   source_of_funds: 'Source of funds', account_link: 'Account link', trace: 'Trace id', fraud: 'Fraud signal',
-  ledger: 'Ledger', status: 'Status',
+  ledger: 'Ledger', status: 'Status', lei: 'LEI', free_text: 'Free text', txn_type: 'Txn type',
+  transaction_id: 'Transaction id',
 };
+
+export const MAPPABLE = ['identifier', 'transaction_id', 'amount', 'temporal', 'currency', 'country', 'address',
+  'kyc_strict', 'pii', 'source_of_funds', 'account_link', 'audit', 'consent', 'retention', 'status', 'lei',
+  'free_text', 'txn_type', 'ledger', 'trace', 'fraud', 'pan', 'cvv'];
 
 export const FLAG_LABEL = {
   raw_pan: 'Raw PAN', cvv: 'CVV', track_data: 'Track data', special_category: 'Special category', credential: 'Credential',
+  pii_in_text: 'PII in text',
 };
 
 export function timeAgo(iso) {

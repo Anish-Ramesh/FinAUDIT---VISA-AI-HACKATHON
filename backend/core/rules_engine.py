@@ -1,7 +1,9 @@
 """
 FinAUDIT deterministic rules engine — Phase 2.
 
-Same 60 rule identifiers and weights as Phase 1 so results stay comparable,
+The 60 Phase 1 rule identifiers and weights are kept so results stay comparable
+(Phase 2.1 adds six value-level rules: free-text PII x2, PAN in free text,
+Benford anomaly, and LEI validity x2 — 66 in total),
 with five structural changes that close the gaps the paper measured:
 
 1. Token-aware concept resolution (``core.vocab``) replaces substring regexes,
@@ -45,13 +47,28 @@ def resolve_standard(standard: str) -> str:
     return "General Transaction"
 
 
+BENFORD_NONCONFORMITY = 0.015   # Nigrini first-digit MAD thresholds
+BENFORD_CLOSE = 0.006
+
+
+def severity_of(rule: dict) -> str:
+    """blocker: a prohibition; critical: heavy security/privacy rule; major/minor otherwise."""
+    if rule.get("kind") == "prohibition":
+        return "blocker"
+    if rule.get("dimension") in ("security", "privacy") and rule.get("weight", 0) >= 4:
+        return "critical"
+    return "major" if rule.get("weight", 0) >= 4 else "minor"
+
+
 class RulesEngine:
-    def __init__(self, metadata: dict, baseline: dict | None = None):
+    def __init__(self, metadata: dict, baseline: dict | None = None, aliases: dict | None = None):
         self.metadata = metadata or {}
         self.columns = self.metadata.get("columns", {}) or {}
         self.total_rows = int(self.metadata.get("total_rows", 0) or 0)
         self.checks = self.metadata.get("dataset_checks", {}) or {}
         self.baseline = baseline
+        # analyst-confirmed semantic mappings {column: concept} (human-in-the-loop)
+        self.aliases = {c: a for c, a in (aliases or {}).items() if c in self.columns and a in CONCEPTS}
         self._cache = {}
 
     # ------------------------------------------------------------------
@@ -59,13 +76,16 @@ class RulesEngine:
     # ------------------------------------------------------------------
     def run_compliance(self, standard: str = "General Transaction") -> dict:
         std = resolve_standard(standard)
-        return {
+        rules = {
             "GDPR": self.run_gdpr,
             "Visa CEDP": self.run_visa_cedp,
             "AML / FATF": self.run_aml_fatf,
             "PCI DSS": self.run_pci_dss,
             "Basel II / III": self.run_basel,
         }.get(std, self.run_general)()
+        for r in rules.values():
+            r["severity"] = severity_of(r)
+        return rules
 
     def run_all(self) -> dict:
         return {s: self.run_compliance(s) for s in STANDARDS}
@@ -99,6 +119,7 @@ class RulesEngine:
 
     def by_name(self, concept, populated=False):
         cols = [c for c in self.columns if matches_concept(c, concept)]
+        cols += [c for c, a in self.aliases.items() if a == concept and c not in cols]
         if populated:
             cols = [c for c in cols if self._stat(c, "null_percentage", 100) < POPULATED_MAX_NULL]
         return cols
@@ -129,6 +150,11 @@ class RulesEngine:
                 ok = (s.get("is_numeric") and s.get("fractional_percentage", 0) >= 20
                       and s.get("unique_count", 0) / n < 0.999
                       and not any(t in EXCLUDE["amount"] for t in tokenize(c)))
+            elif concept == "lei":
+                ok = s.get("lei_shape_percentage", 0) >= 80
+            elif concept == "free_text":
+                ok = (s.get("mean_length", 0) >= 20 and s.get("whitespace_percentage", 0) >= 50
+                      and s.get("unique_count", 0) / n >= 0.3)
             elif concept == "identifier":
                 ok = (s.get("unique_count", 0) / n >= 0.99 and s.get("null_percentage", 100) == 0
                       and not s.get("fractional_percentage", 0)
@@ -144,6 +170,7 @@ class RulesEngine:
         """Union of name and value evidence: returns (columns, evidence_label)."""
         if concept == "temporal":
             names = [c for c in self.columns if is_event_time(c)]
+            names += [c for c, a in self.aliases.items() if a == "temporal" and c not in names]
             if populated:
                 names = [c for c in names if self._stat(c, "null_percentage", 100) < POPULATED_MAX_NULL]
         else:
@@ -152,7 +179,9 @@ class RulesEngine:
         if populated:
             values = [c for c in values if self._stat(c, "null_percentage", 100) < POPULATED_MAX_NULL]
         cols = names + values
-        if names and values:
+        if any(self.aliases.get(c) == concept for c in names):
+            ev = "mapping" if not values else "mapping+value"
+        elif names and values:
             ev = "name+value"
         elif values:
             ev = "value"
@@ -233,11 +262,18 @@ class RulesEngine:
                 and not matches(c, CONCEPTS["signed_amount"])]
         if not cols:
             return self._na(dimension, weight, "No unsigned monetary column to test", kind="value")
-        neg = sum(self._stat(c, "negative_count", 0) for c in cols)
+        ctx = self.checks.get("negative_context") or {}
+        unexplained = ctx.get("unexplained_negatives") or {}
+        if ctx and any(c in unexplained for c in cols):
+            raw = sum(self._stat(c, "negative_count", 0) for c in cols)
+            neg = sum(unexplained.get(c, self._stat(c, "negative_count", 0)) for c in cols)
+            note = (f"{neg} negative values not explained by '{ctx['type_column']}' "
+                    f"({raw - neg} refund/credit/reversal rows accepted)")
+        else:
+            neg = sum(self._stat(c, "negative_count", 0) for c in cols)
+            note = f"{neg} negative values in unsigned amount columns (zero and signed/refund columns allowed)"
         rate = neg / max(self.total_rows * len(cols), 1)
-        return self._rule(dimension, weight, 100 * (1 - min(1.0, rate * 20)), neg == 0,
-                          f"{neg} negative values in unsigned amount columns "
-                          f"(zero and signed/refund columns allowed)",
+        return self._rule(dimension, weight, 100 * (1 - min(1.0, rate * 20)), neg == 0, note,
                           kind="value", evidence="value", columns=cols)
 
     def _arithmetic_rule(self, dimension, weight):
@@ -272,7 +308,8 @@ class RulesEngine:
 
     MAP_CONCEPTS = ("identifier", "amount", "temporal", "currency", "country", "address", "kyc_strict",
                     "pii", "pan", "cvv", "track", "masked", "consent", "retention", "audit",
-                    "source_of_funds", "account_link", "trace", "fraud", "ledger", "status")
+                    "source_of_funds", "account_link", "trace", "fraud", "ledger", "status", "lei",
+                    "free_text", "txn_type")
 
     def column_map(self) -> dict:
         """Per-column concept assignments with the evidence that produced them."""
@@ -283,9 +320,11 @@ class RulesEngine:
             else:
                 names = self.by_name(concept)
             values = self.by_value(concept) if concept in {"temporal", "pan", "track", "currency", "country",
-                                                           "amount", "identifier"} else []
+                                                           "amount", "identifier", "lei", "free_text"} else []
             for c in set(names) | set(values):
                 ev = "name+value" if c in names and c in values else ("name" if c in names else "value")
+                if self.aliases.get(c) == concept:
+                    ev = "mapping"
                 out[c]["concepts"][concept] = ev
         raw, _ = self._raw_pan_columns()
         for c in self.columns:
@@ -300,9 +339,65 @@ class RulesEngine:
                 flags.append("special_category")
             if matches(c, CONCEPTS["credential"]):
                 flags.append("credential")
+            if self._stat(c, "freetext_pii_percentage", 0) > 0 and c in self._free_text_columns():
+                flags.append("pii_in_text")
             out[c]["flags"] = flags
             out[c]["sensitive"] = bool(flags)
         return out
+
+    # ---- Phase 2.1 shared checks -------------------------------------------
+    def _free_text_columns(self):
+        cols = [c for c in self.by_name("free_text") if self._stat(c, "freetext_pii_percentage") is not None]
+        cols += [c for c in self.by_value("free_text") if c not in cols
+                 and self._stat(c, "freetext_pii_percentage") is not None
+                 and not matches_concept(c, "pii") and c not in self.by_value("email")]
+        return cols
+
+    def _free_text_pii_rule(self, dimension, weight, kinds=("ssn", "iban", "email", "card")):
+        cols = self._free_text_columns()
+        if not cols:
+            return self._na(dimension, weight, "No free-text column (notes, description, memo ...)", kind="value")
+        hits = {c: sum(self._stat(c, f"freetext_{k}_percentage", 0) for k in kinds) for c in cols}
+        worst = max(hits.values())
+        bad = [c for c, h in hits.items() if h > 0]
+        what = "/".join(k.upper() if k != "email" else "e-mail" for k in kinds)
+        return self._rule(dimension, weight, max(0.0, 100 - worst * 10), not bad,
+                          f"{what} found inside free text: " + ", ".join(f"{c} ({hits[c]:.1f}%)" for c in bad[:3])
+                          if bad else f"No {what} detected inside free-text fields",
+                          kind="value", evidence="value", columns=bad or cols)
+
+    def _lei_rule(self, dimension, weight):
+        cols = list(dict.fromkeys(self.by_name("lei") + self.by_value("lei")))
+        cols = [c for c in cols if self._stat(c, "lei_shape_percentage") is not None]
+        if not cols:
+            return self._na(dimension, weight, "No legal entity identifier (LEI) column", kind="value")
+        valid = min(self._stat(c, "lei_valid_percentage", 0) for c in cols)
+        reg = (self.metadata.get("reference_checks") or {}).get("lei") or {}
+        details = f"{valid:.1f}% of LEIs pass the ISO 17442 / ISO 7064 check digits"
+        score, ok = valid, valid >= 99
+        if reg.get("status") == "ok" and reg.get("checked"):
+            active = reg.get("active", 0) / reg["checked"] * 100
+            score = min(score, active)
+            ok = ok and active >= 95
+            details += f"; {active:.0f}% of {reg['checked']} distinct LEIs active in GLEIF"
+        elif reg.get("status"):
+            details += f"; registry check: {reg['status'].replace('_', ' ')}"
+        return self._rule(dimension, weight, score, ok, details, kind="value", evidence="value", columns=cols)
+
+    def _benford_rule(self, dimension, weight):
+        cols = [c for c in self.resolve("amount")[0] if self._stat(c, "benford_mad") is not None]
+        if not cols:
+            return self._na(dimension, weight, "Needs an amount column with at least 300 non-zero values",
+                            kind="distribution")
+        mads = {c: self._stat(c, "benford_mad") for c in cols}
+        worst = max(mads, key=mads.get)
+        mad = mads[worst]
+        band = ("close conformity" if mad <= BENFORD_CLOSE else "acceptable" if mad <= 0.012
+                else "marginal" if mad <= BENFORD_NONCONFORMITY else "nonconformity")
+        score = 100 if mad <= BENFORD_CLOSE else max(0.0, 100 - (mad - BENFORD_CLOSE) / 0.024 * 100)
+        return self._rule(dimension, weight, score, mad <= BENFORD_NONCONFORMITY,
+                          f"First-digit Benford MAD {mad:.4f} on '{worst}' ({band}; n={self._stat(worst, 'benford_n')})",
+                          kind="distribution", evidence="value", columns=cols)
 
     # ------------------------------------------------------------------
     # General Transaction (30 rules, weight 100)
@@ -380,10 +475,13 @@ class RulesEngine:
         cur, _ = self.resolve("currency")
         cur = [c for c in cur if self._stat(c, "iso4217_valid_percentage") is not None]
         if cur:
-            s = sum(self._stat(c, "iso4217_valid_percentage", 0) for c in cur) / len(cur)
-            r["validity_currency_code"] = self._rule("validity", 3, s, s > 95,
-                                                     f"{s:.1f}% valid ISO-4217 codes", kind="value",
-                                                     evidence="value", columns=cur)
+            live = all(self._stat(c, "iso4217_active_percentage") is not None for c in cur)
+            key = "iso4217_active_percentage" if live else "iso4217_valid_percentage"
+            s = sum(self._stat(c, key, 0) for c in cur) / len(cur)
+            r["validity_currency_code"] = self._rule(
+                "validity", 3, s, s > 95,
+                f"{s:.1f}% " + ("currently traded currencies (live reference list)" if live
+                                else "valid ISO-4217 codes"), kind="value", evidence="value", columns=cur)
         else:
             r["validity_currency_code"] = self._na("validity", 3, "No currency column", kind="value")
 
@@ -527,12 +625,13 @@ class RulesEngine:
         if self.baseline:
             from services.drift import compute_drift
             d = compute_drift(self.baseline, self.metadata)
-            bad = len(d["removed"]) + len(d["type_changed"])
+            sens = d.get("new_sensitive", []) + d.get("newly_sensitive", [])
+            bad = len(d["removed"]) + len(d["type_changed"]) + len(sens)
             r["consistency_schema_drift"] = self._rule(
                 "consistency", 3, max(0, 100 - 20 * bad), bad == 0,
                 f"vs baseline: {len(d['removed'])} removed, {len(d['type_changed'])} retyped, "
-                f"{len(d['added'])} added column(s)", kind="distribution", evidence="value",
-                columns=d["removed"] + d["type_changed"])
+                f"{len(d['added'])} added column(s)" + (f"; new sensitive data in {', '.join(sens[:3])}" if sens else ""),
+                kind="distribution", evidence="value", columns=d["removed"] + d["type_changed"] + sens)
         else:
             r["consistency_schema_drift"] = self._na("consistency", 3,
                                                      "Needs a baseline profile (use Drift tab)",
@@ -581,6 +680,7 @@ class RulesEngine:
             "security", 2, 0 if cred else 100, not cred,
             f"Credential/secret columns in analytic scope: {', '.join(cred)}" if cred
             else "No credential material in analytic scope", kind="prohibition", columns=cred)
+        r["security_free_text_pii"] = self._free_text_pii_rule("security", 3)
         return r
 
     # ------------------------------------------------------------------
@@ -624,6 +724,7 @@ class RulesEngine:
             f"Credentials or special-category data in scope: {', '.join(bad[:3])}" if bad
             else "No credentials or Art. 9 special-category data in scope",
             kind="prohibition", columns=bad)
+        r["gdpr_free_text_pii"] = self._free_text_pii_rule("privacy", 4, ("ssn", "iban", "email"))
         return r
 
     # ------------------------------------------------------------------
@@ -705,6 +806,8 @@ class RulesEngine:
             "Volume (amount) and velocity (time) both available" if ok
             else "Cannot support volume/velocity monitoring", evidence="name+value", columns=amt + dt)
         r["aml_audit_trail"] = self._presence("governance", 3, "audit", "Transaction history is traceable")
+        r["aml_benford_anomaly"] = self._benford_rule("accuracy", 3)
+        r["aml_lei_validity"] = self._lei_rule("integrity", 4)
         return r
 
     # ------------------------------------------------------------------
@@ -733,6 +836,16 @@ class RulesEngine:
             "security", 5, 0 if track else 100, not track,
             f"Magnetic-stripe/track data stored: {', '.join(track)}" if track else "No raw track data",
             kind="prohibition", evidence="name+value" if self.by_value("track") else "name", columns=track)
+        ft = self._free_text_columns()
+        if ft:
+            leak = [c for c in ft if self._stat(c, "freetext_card_percentage", 0) > 0]
+            r["pci_pan_in_free_text"] = self._rule(
+                "security", 5, 0 if leak else 100, not leak,
+                f"Luhn-valid card numbers inside free text: {', '.join(leak[:3])}" if leak
+                else "No card numbers hidden in free-text fields", kind="prohibition", evidence="value",
+                columns=leak or ft)
+        else:
+            r["pci_pan_in_free_text"] = self._na("security", 5, "No free-text column", kind="prohibition")
         return r
 
     # ------------------------------------------------------------------
@@ -769,4 +882,5 @@ class RulesEngine:
         r["basel_cross_ledger"] = self._presence("consistency", 3, "ledger",
                                                  "Ledger alignment attributes", fail_score=50)
         r["basel_timeliness"] = self._age_rule("timeliness", 4, "Risk-data timeliness")
+        r["basel_counterparty_lei"] = self._lei_rule("integrity", 4)
         return r

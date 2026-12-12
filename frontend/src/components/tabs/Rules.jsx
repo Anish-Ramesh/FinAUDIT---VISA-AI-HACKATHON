@@ -38,7 +38,7 @@ const Rules = ({ report }) => {
         <table className="table">
           <thead>
             <tr>
-              <th>Rule</th><th>Status</th><th>Dimension</th><th className="r">Weight</th><th style={{ width: 160 }}>Score</th><th>Evidence</th><th className="hide-sm">Finding</th>
+              <th>Rule</th><th>Status</th><th>Severity</th><th>Dimension</th><th className="r">Weight</th><th style={{ width: 160 }}>Score</th><th>Evidence</th><th className="hide-sm">Finding</th>
             </tr>
           </thead>
           <tbody>
@@ -52,6 +52,7 @@ const Rules = ({ report }) => {
                       <div className="faint mono" style={{ fontSize: 11 }}>{k}</div>
                     </td>
                     <td><span className={`chip chip-${st}`}><span className="dot" />{STATUS_LABEL[st]}</span></td>
+                    <td><span className={`chip ${r.severity === 'blocker' ? 'chip-fail' : r.severity === 'critical' ? 'chip-warn' : 'chip-outline'}`}>{r.severity}</span></td>
                     <td>{cap(r.dimension)}</td>
                     <td className="r num">{r.weight}</td>
                     <td>
@@ -67,9 +68,10 @@ const Rules = ({ report }) => {
                   </tr>
                   {open === k && (
                     <tr>
-                      <td colSpan={7} style={{ background: 'var(--bg-sunken)' }}>
+                      <td colSpan={8} style={{ background: 'var(--bg-sunken)' }}>
                         <div className="grid g-3" style={{ fontSize: 12.5 }}>
-                          <div><div className="eyebrow">Rule kind</div>{cap(r.kind)} rule{r.kind === 'prohibition' ? ' — any hit is a hard zero' : ''}</div>
+                          <div><div className="eyebrow">Rule kind</div>{cap(r.kind)} rule{r.kind === 'prohibition' ? ' — any hit is a hard zero and forces an Adverse opinion' : ''}
+                            {(report.analysis?.citations?.[k] || []).map(c => <div key={c.id} className="faint" style={{ marginTop: 4 }} title={c.summary}>📖 {c.id} — {c.title}</div>)}</div>
                           <div><div className="eyebrow">Columns examined</div>{r.columns?.length ? r.columns.map(c => <span key={c} className="chip chip-mono chip-outline" style={{ margin: '2px 4px 0 0' }}>{c}</span>) : <span className="faint">none</span>}</div>
                           <div><div className="eyebrow">Scoring effect</div>{r.assessable === false ? 'Removed from the denominator (no evidence observable in metadata).' : `Contributes ${fmt(r.weight * (r.score ?? 0) / 100)} of ${r.weight} weight.`}</div>
                         </div>

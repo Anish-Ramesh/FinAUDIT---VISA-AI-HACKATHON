@@ -25,7 +25,7 @@ lawful_basis purpose retention_expires purge_date ttl deleted_at audit_log acces
 version status state stage gl_code ledger_ref reconciled device_id ip_address geo_lat session_id
 user_agent trace_id correlation_id rrn stan fraud_score avs_result risk_score role acl key_id
 encrypted_blob hiv_status religion col_1 col_2 f_042 x data misc designation mandate_id candidate_ref
-validated_by notes
+validated_by notes description memo counterparty_lei lei transaction_type direction comments
 """.split()
 
 
@@ -49,6 +49,8 @@ def random_profile(rng: random.Random) -> dict:
                       "mean": rng.uniform(-10, 1000), "negative_count": rng.choice([0, 0, 1, n // 10, n]),
                       "zero_count": rng.choice([0, 1, n]), "fractional_percentage": rng.choice([0.0, 30.0, 100.0]),
                       "pan_luhn_match_percentage": rng.choice([0.0, 0.0, 60.0, 100.0])})
+            if rng.random() < 0.5:
+                s.update({"benford_n": rng.choice([300, 5000]), "benford_mad": rng.choice([0.002, 0.01, 0.014, 0.03, 0.08])})
         else:
             pick = lambda: rng.choice([0.0, 0.0, 10.0, 50.0, 89.0, 91.0, 96.0, 100.0])  # noqa: E731
             for p in ("email", "phone", "iso_date", "currency_code", "country_code"):
@@ -60,7 +62,16 @@ def random_profile(rng: random.Random) -> dict:
                       "masked_pan_match_percentage": pick(), "track_data_match_percentage": rng.choice([0.0, 0.0, 70.0]),
                       "cvv_shape_percentage": pick(), "max_length": rng.choice([5, 40, 120, 300, 5000]),
                       "mean_length": 10.0, "contains_digit_percentage": pick(), "numeric_text_percentage": pick(),
-                      "mean_entropy": rng.choice([1.0, 2.5, 3.5]), "label_variant_count": rng.choice([0, 0, 1, 3])})
+                      "mean_entropy": rng.choice([1.0, 2.5, 3.5]), "label_variant_count": rng.choice([0, 0, 1, 3]),
+                      "whitespace_percentage": pick(), "lei_shape_percentage": pick(),
+                      "freetext_ssn_percentage": rng.choice([0.0, 0.0, 2.0]),
+                      "freetext_iban_percentage": rng.choice([0.0, 0.0, 1.0]),
+                      "freetext_email_percentage": rng.choice([0.0, 0.0, 5.0]),
+                      "freetext_card_percentage": rng.choice([0.0, 0.0, 0.5])})
+            s["freetext_pii_percentage"] = (s["freetext_ssn_percentage"] + s["freetext_iban_percentage"]
+                                            + s["freetext_email_percentage"] + s["freetext_card_percentage"])
+            if s["lei_shape_percentage"] > 0:
+                s["lei_valid_percentage"] = rng.choice([s["lei_shape_percentage"], 0.0, 90.0])
             if rng.random() < 0.6:
                 s.update({"min_date": _date(rng, -20000, 0), "max_date": _date(rng),
                           "max_past_date": _date(rng, -900, 0), "future_date_count": rng.choice([0, 0, 1, n]),
@@ -71,6 +82,9 @@ def random_profile(rng: random.Random) -> dict:
         rows = max(n, 1)
         checks["arithmetic_checks"] = [{"target": "total_amount", "components": ["subtotal", "tax"],
                                         "rows_checked": rows, "violations": rng.choice([0, 0, 1, rows // 2])}]
+    if rng.random() < 0.4:
+        checks["negative_context"] = {"type_column": "transaction_type",
+                                      "unexplained_negatives": {c: rng.choice([0, 0, 3]) for c in cols}}
     if rng.random() < 0.5:
         rows = max(n, 1)
         checks["currency_country_check"] = {"currency_column": "currency", "country_column": "country",

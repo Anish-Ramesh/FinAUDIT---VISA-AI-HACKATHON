@@ -16,7 +16,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from benchmarks.datasets import CORPUS, PLANTED  # noqa: E402
+from benchmarks.datasets import CORPUS, PLANTED, PLANTED_STANDARD  # noqa: E402
 from benchmarks.fuzz import fuzz  # noqa: E402
 from benchmarks.legacy_v1.ingestion import profile_dataset as profile_v1  # noqa: E402
 from benchmarks.legacy_v1.rules_engine import RulesEngine as EngineV1  # noqa: E402
@@ -24,6 +24,8 @@ from benchmarks.legacy_v1.scoring import calculate_scores as score_v1  # noqa: E
 from core.rules_engine import STANDARDS, RulesEngine as EngineV2  # noqa: E402
 from core.vocab import matches_concept, is_event_time  # noqa: E402
 from services.ingestion import profile_dataset as profile_v2  # noqa: E402
+from services.ingestion import profile_dataset_pandas as profile_pandas  # noqa: E402
+from services.connectors import profile_source  # noqa: E402
 from services.scoring import calculate_scores as score_v2  # noqa: E402
 
 V1_STD = {"General Transaction": "General Transaction", "GDPR": "GDPR", "Visa CEDP": "Visa CEDP",
@@ -53,16 +55,22 @@ def run_matrix(sizes):
 
 def detection(rules_by):
     out = {}
-    g1 = rules_by["D1 governed"]["General Transaction"]
-    g2 = rules_by["D2 defective"]["General Transaction"]
     for pid, (desc, keys) in PLANTED.items():
-        res = {}
+        std = PLANTED_STANDARD.get(pid, "General Transaction")
+        g1 = rules_by["D1 governed"][std]
+        g2 = rules_by["D2 defective"][std]
+        res = {"standard": std}
         for ver, idx in (("v1", 0), ("v2", 1)):
-            fired = [k for k in keys if k in g2[idx] and g2[idx][k].get("passed") is False
+            present = [k for k in keys if k in g2[idx]]
+            fired = [k for k in present if g2[idx][k].get("passed") is False
                      and g1[idx].get(k, {}).get("passed") is not False]
-            res[ver] = "detected" if len(fired) == len(keys) else ("partial" if fired else "missed")
+            if not present:
+                res[ver] = "no rule"
+            else:
+                res[ver] = "detected" if len(fired) == len(keys) else ("partial" if fired else "missed")
             res[ver + "_rules"] = fired
         res["v2_detail"] = "; ".join(g2[1][k]["details"] for k in keys if k in g2[1])
+        res["v1_d1_false_positive"] = [k for k in keys if g1[0].get(k, {}).get("passed") is False]
         out[pid] = {"defect": desc, **res}
     return out
 
@@ -104,6 +112,18 @@ def scaling(sizes):
         mem = df.memory_usage(deep=True).sum()
         t = time.perf_counter(); m1 = profile_v1(df); p1 = time.perf_counter() - t
         t = time.perf_counter(); m2 = profile_v2(df); p2 = time.perf_counter() - t
+        t = time.perf_counter(); profile_pandas(df); pp = time.perf_counter() - t
+        pq = HERE / "results" / f"_scale_{n}.parquet"
+        pq.parent.mkdir(exist_ok=True)
+        df.to_parquet(pq)
+        t = time.perf_counter(); profile_source(str(pq)); pf = time.perf_counter() - t
+        # memory in a separate, untimed pass: tracemalloc slows allocation-heavy code several-fold
+        import tracemalloc
+        tracemalloc.start()
+        profile_source(str(pq))
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        pq.unlink()
         t = time.perf_counter()
         for _ in range(50):
             score_v2(EngineV2(m2).run_compliance("General Transaction"))
@@ -114,10 +134,13 @@ def scaling(sizes):
         e1 = (time.perf_counter() - t) / 50 * 1000
         size2 = len(json.dumps(m2).encode())
         out.append({"rows": n, "profile_v1_s": round(p1, 3), "profile_v2_s": round(p2, 3),
+                    "profile_v2_pandas_s": round(pp, 3), "profile_v2_file_s": round(pf, 3),
+                    "file_python_peak_mb": round(peak / 2**20, 1),
                     "engine_v1_ms": round(e1, 3), "engine_v2_ms": round(e2, 3),
                     "projection_v1_bytes": len(json.dumps(m1).encode()), "projection_v2_bytes": size2,
                     "dataframe_bytes": int(mem), "reduction_v2": round(mem / size2)})
-        print(f"  {n:>9,} rows  profile v1 {p1:.3f}s v2 {p2:.3f}s  engine v1 {e1:.3f}ms v2 {e2:.3f}ms  |pi| {size2:,}B")
+        print(f"  {n:>9,} rows  profile v1 {p1:.3f}s v2-duckdb {p2:.3f}s v2-pandas {pp:.3f}s v2-file {pf:.3f}s "
+              f"(py peak {peak / 2**20:.0f} MB)  engine v1 {e1:.3f}ms v2 {e2:.3f}ms  |pi| {size2:,}B")
     return out
 
 
@@ -129,10 +152,21 @@ def determinism(m2, runs=200):
     return len(digests)
 
 
+def rescale_only():
+    """Re-measure only the scaling table and patch it into the existing results file."""
+    path = HERE / "results" / "phase2_results.json"
+    out = json.loads(path.read_text())
+    out["scaling"] = scaling([1_000, 10_000, 100_000, 500_000, 1_000_000])
+    path.write_text(json.dumps(out, indent=1, default=str))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--scaling-only", action="store_true")
     args = ap.parse_args()
+    if args.scaling_only:
+        return rescale_only()
     sizes = {"D1": 5000, "D2": 5000, "D3": 2000, "D4": 5000, "D5": 2000} if args.quick else {}
     print("Score matrix (Phase 1 -> Phase 2 graded):")
     profiles, matrix, rules_by = run_matrix(sizes)
@@ -152,13 +186,21 @@ def main():
     print("Scaling:")
     scale = scaling([1_000, 10_000, 100_000] if args.quick else [1_000, 10_000, 100_000, 500_000, 1_000_000])
     det_runs = determinism(profiles["D1 governed"][1])
+    parity = {}
+    for name, fn in CORPUS.items():
+        df = fn(5000)
+        a, b = profile_pandas(df), profile_v2(df)
+        parity[name] = sum(1 for s in STANDARDS for k, r in EngineV2(a).run_compliance(s).items()
+                           if r["passed"] != EngineV2(b).run_compliance(s)[k]["passed"])
+    print("Engine parity (verdict differences pandas vs DuckDB):", parity)
     rename = {}
     for std in STANDARDS:
         rename[std] = {"v1_drop": round(matrix["D1 governed"][std]["v1"] - matrix["D4 opaque"][std]["v1"], 1),
                        "v2_drop": round(matrix["D1 governed"][std]["v2"] - matrix["D4 opaque"][std]["v2"], 1)}
     out = {"matrix": matrix, "detection": det, "collisions": col,
            "fuzz_v1": {k: v for k, v in f1.items()}, "fuzz_v2": f2, "scaling": scale,
-           "determinism_distinct_reports": det_runs, "rename_sensitivity": rename,
+           "determinism_distinct_reports": det_runs, "rename_sensitivity": rename, "engine_parity": parity,
+           "rule_count": sum(len(EngineV2({"total_rows": 0, "columns": {}}).run_compliance(s)) for s in STANDARDS),
            "corpus": {k: {"rows": v[2], "cols": v[3]} for k, v in profiles.items()}}
     res_dir = HERE / "results"
     res_dir.mkdir(exist_ok=True)

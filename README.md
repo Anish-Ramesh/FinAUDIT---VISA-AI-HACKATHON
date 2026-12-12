@@ -1,7 +1,48 @@
-# 🛡️ FinAUDIT: The Autonomous Financial Compliance System
+# 🛡️ FinAUDIT: Agentic Platform for Privacy-Preserving Financial Data Governance and Compliance
 
-> **Visa AI Hackathon Submission · Phase 2**
-> **Core Stack**: FastAPI • LangGraph • React • Google Gemini • Recharts
+> **Visa AI Hackathon Submission · Phase 2.1**
+> **Core Stack**: FastAPI • LangGraph • DuckDB • React • Google Gemini • Apizie • Recharts
+
+---
+
+## 🧭 Phase 2.1: From Auditor to Governance Platform
+
+| Upgrade | What it does | Where |
+| :--- | :--- | :--- |
+| **Streaming DuckDB engine** | Exact SQL aggregates over every row + a seeded reservoir sample for value detectors; constant memory; identical verdicts to the pandas engine on every benchmark dataset | `services/profiler_sql.py` |
+| **More in-boundary detectors** | LEI check digits (ISO 17442 / ISO 7064), PII hidden in notes (SSN, IBAN mod-97, e-mail, Luhn cards), Benford first-digit MAD, refund-aware negative amounts | `services/ingestion.py` |
+| **66 rules, severity + blockers** | 6 new value rules; prohibitions are *blockers* that force an Adverse opinion; coverage shown with every score | `core/rules_engine.py`, `services/scoring.py` |
+| **7-node agentic pipeline** | guardrail → analyst → insights → **regulatory retriever (BM25, clause citations)** → advisor (**Pydantic structured output**, reasoning model) → verifier (**rejects invented clauses**) → **code generator** | `ai/agent.py`, `ai/retrieval.py`, `ai/regulations.json` |
+| **Executable fixes** | DuckDB SQL fix script, Great Expectations suite, dbt `schema.yml` — tested: running the SQL removes every PCI blocker | `services/remediation.py`, *Fix kit* tab |
+| **Human-in-the-loop schema mapping** | Proposes concepts for opaque columns from names + statistics; nothing applies until an analyst confirms | `/api/mapping/suggest`, *Column intelligence* |
+| **CLI & CI/CD gate** | `finaudit audit data.parquet --standard pci --fail-under 85` (exit 1 on low score or blocker) + reusable GitHub Action | `backend/finaudit_cli.py`, `action.yml` |
+| **Connectors** | Files/globs, `s3://`, `gs://`, `https://`, PostgreSQL/MySQL/SQLite (DuckDB), Snowflake/BigQuery via SQLAlchemy strict push-down | `services/connectors.py` |
+| **Signed context** | `/re-evaluate`, `/chat`, `/mapping/suggest` refuse metadata/scores that do not match a valid signature | `services/provenance.py` |
+| **Browser verification** | WebCrypto RSA-PSS check + public `#verify` page; QR code on every PDF | `frontend/src/lib/verify.js` |
+| **Metadata-only history** | SQLite of fingerprints, scores, schema snapshots → live drift rule, new-PII alerts, trend chart | `services/history.py` |
+| **Live reference data (Apizie)** | Today's traded currencies, ECB FX rates (USD-normalised volume); GLEIF LEI and SEC company lookups when the key's plan allows | `services/reference.py` |
+
+### Run the gate locally
+
+```bash
+pip install ./backend
+finaudit audit payments.parquet --standard all --fail-under 85 --sql-fix fix.sql --expectations ge.json --dbt schema.yml
+finaudit audit "s3://bucket/exports/*.parquet" --standard pci --strict-pushdown
+finaudit audit postgresql://user@host/db --table public.payments --standard basel
+finaudit verify report.json
+```
+
+### In GitHub Actions
+
+```yaml
+- uses: Anish-Ramesh/FinAUDIT---VISA-AI-HACKATHON@main
+  with:
+    source: exports/payments.parquet
+    standard: pci,gdpr
+    fail-under: "85"
+```
+
+Set `APIZIE_API_KEY` in `backend/.env` to enable live reference data (free plan: currency list + FX rates).
 
 ---
 
@@ -42,7 +83,7 @@ that engine fell short. **Phase 2 closes those gaps without weakening the privac
 
 ```bash
 cd backend
-python -m pytest tests -q                     # 32 tests
+python -m pytest tests -q                     # 64 tests
 python -m benchmarks.run_benchmark            # writes benchmarks/results/phase2_results.json
 python -m benchmarks.run_benchmark --quick    # ~1 minute
 ```

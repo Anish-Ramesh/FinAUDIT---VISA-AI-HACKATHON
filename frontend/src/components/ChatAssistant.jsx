@@ -8,6 +8,7 @@ const SUGGESTIONS = [
   'Which failures carry the most regulatory risk?',
   'Which rules could not be assessed, and why?',
   'What should we fix first to pass PCI DSS?',
+  'Which regulation clauses apply to the blockers?',
 ];
 
 const ChatAssistant = ({ report, onClose }) => {
@@ -33,8 +34,7 @@ const ChatAssistant = ({ report, onClose }) => {
     setMessages(m => [...m, { role: 'user', text: question }]);
     setBusy(true);
     try {
-      const ctx = { standard: report.standard, scores: report.scores, metadata: report.metadata, analysis: report.analysis };
-      const res = await api.chat(question, ctx, history);
+      const res = await api.chat(question, report, history);
       setMessages(m => [...m, { role: 'assistant', text: res.response }]);
     } catch (e) {
       setMessages(m => [...m, { role: 'assistant', text: `Could not reach the auditor: ${e.message}` }]);
@@ -50,7 +50,7 @@ const ChatAssistant = ({ report, onClose }) => {
         <div className="between" style={{ padding: 16, borderBottom: '1px solid var(--border)' }}>
           <div className="row">
             <div className="feature-ic"><Icon name="chat" /></div>
-            <div><div className="card-t">Independent auditor</div><div className="card-sub">Grounded in this report · sensitive names pseudonymised</div></div>
+            <div><div className="card-t">Independent auditor</div><div className="card-sub">Signed context only · sensitive names pseudonymised</div></div>
           </div>
           <button className="btn btn-ghost icon-btn" onClick={onClose} aria-label="Close chat"><Icon name="x" /></button>
         </div>

@@ -1,0 +1,818 @@
+{
+ "matrix": {
+  "D1 governed": {
+   "General Transaction": {
+    "v1": 86.0,
+    "v2": 100.0,
+    "v2_binary": 100.0,
+    "v2_coverage": 94.17
+   },
+   "GDPR": {
+    "v1": 100.0,
+    "v2": 100.0,
+    "v2_binary": 100.0,
+    "v2_coverage": 100.0
+   },
+   "Visa CEDP": {
+    "v1": 80.77,
+    "v2": 100.0,
+    "v2_binary": 100.0,
+    "v2_coverage": 100.0
+   },
+   "AML / FATF": {
+    "v1": 100.0,
+    "v2": 100.0,
+    "v2_binary": 100.0,
+    "v2_coverage": 100.0
+   },
+   "PCI DSS": {
+    "v1": 100.0,
+    "v2": 100.0,
+    "v2_binary": 100.0,
+    "v2_coverage": 90.0
+   },
+   "Basel II / III": {
+    "v1": 80.77,
+    "v2": 100.0,
+    "v2_binary": 100.0,
+    "v2_coverage": 100.0
+   }
+  },
+  "D2 defective": {
+   "General Transaction": {
+    "v1": 69.0,
+    "v2": 77.52,
+    "v2_binary": 62.89,
+    "v2_coverage": 94.17
+   },
+   "GDPR": {
+    "v1": 100.0,
+    "v2": 92.5,
+    "v2_binary": 87.5,
+    "v2_coverage": 100.0
+   },
+   "Visa CEDP": {
+    "v1": 80.77,
+    "v2": 100.0,
+    "v2_binary": 100.0,
+    "v2_coverage": 100.0
+   },
+   "AML / FATF": {
+    "v1": 81.48,
+    "v2": 60.59,
+    "v2_binary": 50.0,
+    "v2_coverage": 100.0
+   },
+   "PCI DSS": {
+    "v1": 100.0,
+    "v2": 100.0,
+    "v2_binary": 100.0,
+    "v2_coverage": 90.0
+   },
+   "Basel II / III": {
+    "v1": 80.77,
+    "v2": 58.46,
+    "v2_binary": 23.33,
+    "v2_coverage": 100.0
+   }
+  },
+  "D3 card leak": {
+   "General Transaction": {
+    "v1": 81.0,
+    "v2": 89.69,
+    "v2_binary": 89.69,
+    "v2_coverage": 94.17
+   },
+   "GDPR": {
+    "v1": 100.0,
+    "v2": 100.0,
+    "v2_binary": 100.0,
+    "v2_coverage": 100.0
+   },
+   "Visa CEDP": {
+    "v1": 80.77,
+    "v2": 80.77,
+    "v2_binary": 80.77,
+    "v2_coverage": 100.0
+   },
+   "AML / FATF": {
+    "v1": 100.0,
+    "v2": 100.0,
+    "v2_binary": 100.0,
+    "v2_coverage": 100.0
+   },
+   "PCI DSS": {
+    "v1": 40.0,
+    "v2": 44.44,
+    "v2_binary": 44.44,
+    "v2_coverage": 90.0
+   },
+   "Basel II / III": {
+    "v1": 80.77,
+    "v2": 100.0,
+    "v2_binary": 100.0,
+    "v2_coverage": 100.0
+   }
+  },
+  "D4 opaque": {
+   "General Transaction": {
+    "v1": 74.0,
+    "v2": 76.67,
+    "v2_binary": 75.0,
+    "v2_coverage": 69.9
+   },
+   "GDPR": {
+    "v1": 71.43,
+    "v2": 38.57,
+    "v2_binary": 35.71,
+    "v2_coverage": 87.5
+   },
+   "Visa CEDP": {
+    "v1": 53.85,
+    "v2": 78.85,
+    "v2_binary": 73.08,
+    "v2_coverage": 100.0
+   },
+   "AML / FATF": {
+    "v1": 0.0,
+    "v2": 23.53,
+    "v2_binary": 23.53,
+    "v2_coverage": 100.0
+   },
+   "PCI DSS": {
+    "v1": 72.0,
+    "v2": 79.55,
+    "v2_binary": 68.18,
+    "v2_coverage": 73.33
+   },
+   "Basel II / III": {
+    "v1": 88.46,
+    "v2": 74.79,
+    "v2_binary": 61.9,
+    "v2_coverage": 70.0
+   }
+  },
+  "D5 spoofed": {
+   "General Transaction": {
+    "v1": 86.0,
+    "v2": 94.5,
+    "v2_binary": 93.81,
+    "v2_coverage": 94.17
+   },
+   "GDPR": {
+    "v1": 100.0,
+    "v2": 100.0,
+    "v2_binary": 100.0,
+    "v2_coverage": 100.0
+   },
+   "Visa CEDP": {
+    "v1": 80.77,
+    "v2": 59.34,
+    "v2_binary": 46.15,
+    "v2_coverage": 100.0
+   },
+   "AML / FATF": {
+    "v1": 100.0,
+    "v2": 100.0,
+    "v2_binary": 100.0,
+    "v2_coverage": 100.0
+   },
+   "PCI DSS": {
+    "v1": 100.0,
+    "v2": 62.96,
+    "v2_binary": 62.96,
+    "v2_coverage": 90.0
+   },
+   "Basel II / III": {
+    "v1": 80.77,
+    "v2": 100.0,
+    "v2_binary": 100.0,
+    "v2_coverage": 100.0
+   }
+  }
+ },
+ "detection": {
+  "P1": {
+   "defect": "Duplicate transaction keys (2%)",
+   "standard": "General Transaction",
+   "v1": "detected",
+   "v1_rules": [
+    "uniqueness_transaction_id"
+   ],
+   "v2": "detected",
+   "v2_rules": [
+    "uniqueness_transaction_id"
+   ],
+   "v2_detail": "'transaction_id': 4901 unique of 5000",
+   "v1_d1_false_positive": []
+  },
+  "P2": {
+   "defect": "Negative amounts not explained by type (400 rows)",
+   "standard": "General Transaction",
+   "v1": "missed",
+   "v1_rules": [],
+   "v2": "detected",
+   "v2_rules": [
+    "accuracy_negative_amounts"
+   ],
+   "v2_detail": "1060 negative values not explained by 'transaction_type' (678 refund/credit/reversal rows accepted)",
+   "v1_d1_false_positive": [
+    "accuracy_negative_amounts"
+   ]
+  },
+  "P3": {
+   "defect": "Records 400 days stale",
+   "standard": "General Transaction",
+   "v1": "missed",
+   "v1_rules": [],
+   "v2": "detected",
+   "v2_rules": [
+    "timeliness_dataset_age"
+   ],
+   "v2_detail": "Dataset recency: newest event 400 days old (SLA 30); forward-dated columns excluded",
+   "v1_d1_false_positive": []
+  },
+  "P4": {
+   "defect": "Non-ISO dates in created_at",
+   "standard": "General Transaction",
+   "v1": "missed",
+   "v1_rules": [],
+   "v2": "detected",
+   "v2_rules": [
+    "validity_date_format"
+   ],
+   "v2_detail": "ISO-8601 conformance 50.0%; non-ISO: created_at",
+   "v1_d1_false_positive": [
+    "validity_date_format"
+   ]
+  },
+  "P5": {
+   "defect": "45% nulls in customer_id",
+   "standard": "General Transaction",
+   "v1": "detected",
+   "v1_rules": [
+    "integrity_referential"
+   ],
+   "v2": "detected",
+   "v2_rules": [
+    "integrity_referential"
+   ],
+   "v2_detail": "Foreign keys 88.8% populated; >20% null: customer_id",
+   "v1_d1_false_positive": []
+  },
+  "P6": {
+   "defect": "KYC + source_of_funds dropped",
+   "standard": "General Transaction",
+   "v1": "partial",
+   "v1_rules": [
+    "completeness_source_of_funds"
+   ],
+   "v2": "detected",
+   "v2_rules": [
+    "completeness_kyc_id",
+    "completeness_source_of_funds"
+   ],
+   "v2_detail": "Dedicated KYC identifier present - not found or not populated; Source-of-funds attribute present - not found or not populated",
+   "v1_d1_false_positive": []
+  },
+  "P7": {
+   "defect": "SSNs and e-mails inside free-text notes (3%)",
+   "standard": "General Transaction",
+   "v1": "no rule",
+   "v1_rules": [],
+   "v2": "detected",
+   "v2_rules": [
+    "security_free_text_pii"
+   ],
+   "v2_detail": "SSN/IBAN/e-mail/CARD found inside free text: notes (6.0%)",
+   "v1_d1_false_positive": []
+  },
+  "P8": {
+   "defect": "Fabricated round amounts (35% of rows)",
+   "standard": "AML / FATF",
+   "v1": "no rule",
+   "v1_rules": [],
+   "v2": "detected",
+   "v2_rules": [
+    "aml_benford_anomaly"
+   ],
+   "v2_detail": "First-digit Benford MAD 0.0457 on 'subtotal' (nonconformity; n=5000)",
+   "v1_d1_false_positive": []
+  },
+  "P9": {
+   "defect": "LEIs with broken check digits (10%)",
+   "standard": "AML / FATF",
+   "v1": "no rule",
+   "v1_rules": [],
+   "v2": "detected",
+   "v2_rules": [
+    "aml_lei_validity"
+   ],
+   "v2_detail": "90.0% of LEIs pass the ISO 17442 / ISO 7064 check digits",
+   "v1_d1_false_positive": []
+  }
+ },
+ "collisions": {
+  "names": 16,
+  "v1_colliding": 11,
+  "v2_colliding": 0,
+  "rows": [
+   {
+    "name": "updated_by",
+    "v1_false_hits": [
+     "date"
+    ],
+    "v2_false_hits": []
+   },
+   {
+    "name": "modified_by",
+    "v1_false_hits": [],
+    "v2_false_hits": []
+   },
+   {
+    "name": "validated_by",
+    "v1_false_hits": [
+     "date",
+     "identifier"
+    ],
+    "v2_false_hits": []
+   },
+   {
+    "name": "national_id",
+    "v1_false_hits": [
+     "address",
+     "country"
+    ],
+    "v2_false_hits": []
+   },
+   {
+    "name": "designation",
+    "v1_false_hits": [
+     "address",
+     "country"
+    ],
+    "v2_false_hits": []
+   },
+   {
+    "name": "mandate_id",
+    "v1_false_hits": [
+     "date"
+    ],
+    "v2_false_hits": []
+   },
+   {
+    "name": "candidate_ref",
+    "v1_false_hits": [
+     "date"
+    ],
+    "v2_false_hits": []
+   },
+   {
+    "name": "nationality",
+    "v1_false_hits": [
+     "address"
+    ],
+    "v2_false_hits": []
+   },
+   {
+    "name": "ip_address",
+    "v1_false_hits": [
+     "address"
+    ],
+    "v2_false_hits": []
+   },
+   {
+    "name": "update_count",
+    "v1_false_hits": [
+     "date"
+    ],
+    "v2_false_hits": []
+   },
+   {
+    "name": "timezone_offset",
+    "v1_false_hits": [
+     "date"
+    ],
+    "v2_false_hits": []
+   },
+   {
+    "name": "description",
+    "v1_false_hits": [],
+    "v2_false_hits": []
+   },
+   {
+    "name": "accountability_flag",
+    "v1_false_hits": [],
+    "v2_false_hits": []
+   },
+   {
+    "name": "keystone_flag",
+    "v1_false_hits": [
+     "identifier"
+    ],
+    "v2_false_hits": []
+   },
+   {
+    "name": "position_title",
+    "v1_false_hits": [],
+    "v2_false_hits": []
+   },
+   {
+    "name": "settlement_date",
+    "v1_false_hits": [],
+    "v2_false_hits": []
+   }
+  ]
+ },
+ "fuzz_v1": {
+  "profiles": 3000,
+  "evaluations": 18000,
+  "seconds": 3.84,
+  "crashes": {
+   "General Transaction": 77,
+   "examples": {
+    "General Transaction": "ZeroDivisionError: division by zero"
+   }
+  },
+  "standards": {
+   "General Transaction": {
+    "rules": 30,
+    "weight": 100,
+    "unconditional": [
+     "validity_name_pattern",
+     "validity_field_length",
+     "validity_schema_type",
+     "accuracy_impossible_date",
+     "accuracy_arithmetic",
+     "uniqueness_composite_key",
+     "consistency_status_mismatch",
+     "consistency_currency_country",
+     "consistency_schema_drift",
+     "security_metadata_only"
+    ],
+    "unconditional_weight": 29,
+    "never_assessable": [],
+    "floor_pct": 29.0,
+    "fail_rates": {
+     "completeness_mandatory_columns": 65.6,
+     "completeness_mandatory_nulls": 93.9,
+     "completeness_address": 55.8,
+     "completeness_kyc_id": 34.3,
+     "completeness_source_of_funds": 64.1,
+     "completeness_audit_trail": 46.5,
+     "completeness_enhanced_data": 41.8,
+     "validity_date_format": 50.3,
+     "validity_currency_code": 8.1,
+     "validity_country_code": 31.9,
+     "validity_name_pattern": 0.0,
+     "validity_field_length": 0.0,
+     "validity_regex_conformity": 7.0,
+     "validity_schema_type": 0.0,
+     "accuracy_impossible_date": 0.0,
+     "accuracy_negative_amounts": 13.8,
+     "accuracy_arithmetic": 0.0,
+     "accuracy_null_clusters": 61.8,
+     "uniqueness_transaction_id": 72.6,
+     "uniqueness_composite_key": 0.0,
+     "uniqueness_primary_key": 72.6,
+     "consistency_status_mismatch": 0.0,
+     "consistency_currency_country": 0.0,
+     "consistency_schema_drift": 0.0,
+     "timeliness_dataset_age": 10.8,
+     "timeliness_late_ingestion": 10.8,
+     "integrity_referential": 49.5,
+     "security_pan_storage": 29.6,
+     "security_cvv_storage": 17.0,
+     "security_metadata_only": 0.0
+    }
+   },
+   "GDPR": {
+    "rules": 6,
+    "weight": 28,
+    "unconditional": [
+     "gdpr_purpose_limitation"
+    ],
+    "unconditional_weight": 5,
+    "never_assessable": [],
+    "floor_pct": 17.9,
+    "fail_rates": {
+     "gdpr_purpose_limitation": 0.0,
+     "gdpr_data_minimization": 26.2,
+     "gdpr_lawful_basis": 45.9,
+     "gdpr_storage_limitation": 64.9,
+     "gdpr_access_restriction": 68.3,
+     "gdpr_metadata_analytics": 39.6
+    }
+   },
+   "Visa CEDP": {
+    "rules": 6,
+    "weight": 26,
+    "unconditional": [
+     "visa_data_classification",
+     "visa_secure_handling"
+    ],
+    "unconditional_weight": 9,
+    "never_assessable": [],
+    "floor_pct": 34.6,
+    "fail_rates": {
+     "visa_data_classification": 0.0,
+     "visa_secure_handling": 0.0,
+     "visa_no_unauthorized_storage": 35.4,
+     "visa_transaction_completeness": 96.6,
+     "visa_fraud_readiness": 41.3,
+     "visa_cross_system_consistency": 57.7
+    }
+   },
+   "AML / FATF": {
+    "rules": 6,
+    "weight": 27,
+    "unconditional": [],
+    "unconditional_weight": 0,
+    "never_assessable": [],
+    "floor_pct": 0.0,
+    "fail_rates": {
+     "aml_kyc_identifier": 39.1,
+     "aml_address_completeness": 72.9,
+     "aml_source_of_funds": 69.8,
+     "aml_traceability": 60.0,
+     "aml_suspicious_patterns": 76.4,
+     "aml_audit_trail": 54.8
+    }
+   },
+   "PCI DSS": {
+    "rules": 6,
+    "weight": 25,
+    "unconditional": [
+     "pci_secure_transmission"
+    ],
+    "unconditional_weight": 3,
+    "never_assessable": [],
+    "floor_pct": 12.0,
+    "fail_rates": {
+     "pci_no_cvv": 24.3,
+     "pci_pan_masking": 9.0,
+     "pci_restricted_access": 64.4,
+     "pci_secure_transmission": 0.0,
+     "pci_data_lifecycle": 71.1,
+     "pci_metadata_processing": 16.4
+    }
+   },
+   "Basel II / III": {
+    "rules": 6,
+    "weight": 26,
+    "unconditional": [
+     "basel_arithmetic_consistency",
+     "basel_timeliness"
+    ],
+    "unconditional_weight": 8,
+    "never_assessable": [],
+    "floor_pct": 30.8,
+    "fail_rates": {
+     "basel_amount_accuracy": 11.6,
+     "basel_arithmetic_consistency": 0.0,
+     "basel_referential_integrity": 66.0,
+     "basel_duplicate_prevention": 40.6,
+     "basel_cross_ledger": 76.7,
+     "basel_timeliness": 0.0
+    }
+   }
+  }
+ },
+ "fuzz_v2": {
+  "profiles": 3000,
+  "evaluations": 18000,
+  "seconds": 17.25,
+  "crashes": {},
+  "standards": {
+   "General Transaction": {
+    "rules": 31,
+    "weight": 103,
+    "unconditional": [],
+    "unconditional_weight": 0,
+    "never_assessable": [],
+    "floor_pct": 0.0,
+    "fail_rates": {
+     "completeness_mandatory_columns": 24.7,
+     "completeness_mandatory_nulls": 96.8,
+     "completeness_address": 73.8,
+     "completeness_kyc_id": 65.6,
+     "completeness_source_of_funds": 76.1,
+     "completeness_audit_trail": 65.0,
+     "completeness_enhanced_data": 76.9,
+     "validity_date_format": 91.1,
+     "validity_currency_code": 9.0,
+     "validity_country_code": 27.8,
+     "validity_name_pattern": 76.3,
+     "validity_field_length": 88.8,
+     "validity_regex_conformity": 17.8,
+     "validity_schema_type": 21.2,
+     "accuracy_impossible_date": 86.2,
+     "accuracy_negative_amounts": 69.6,
+     "accuracy_arithmetic": 37.5,
+     "accuracy_null_clusters": 61.9,
+     "uniqueness_transaction_id": 71.6,
+     "uniqueness_composite_key": 45.0,
+     "uniqueness_primary_key": 85.5,
+     "consistency_status_mismatch": 51.8,
+     "consistency_currency_country": 26.9,
+     "consistency_schema_drift": 100.0,
+     "timeliness_dataset_age": 85.9,
+     "timeliness_late_ingestion": 72.0,
+     "integrity_referential": 70.8,
+     "security_pan_storage": 94.7,
+     "security_cvv_storage": 24.3,
+     "security_metadata_only": 29.9,
+     "security_free_text_pii": 81.2
+    }
+   },
+   "GDPR": {
+    "rules": 7,
+    "weight": 32,
+    "unconditional": [],
+    "unconditional_weight": 0,
+    "never_assessable": [],
+    "floor_pct": 0.0,
+    "fail_rates": {
+     "gdpr_purpose_limitation": 80.2,
+     "gdpr_data_minimization": 71.7,
+     "gdpr_lawful_basis": 80.2,
+     "gdpr_storage_limitation": 81.2,
+     "gdpr_access_restriction": 79.7,
+     "gdpr_metadata_analytics": 41.3,
+     "gdpr_free_text_pii": 72.2
+    }
+   },
+   "Visa CEDP": {
+    "rules": 6,
+    "weight": 26,
+    "unconditional": [],
+    "unconditional_weight": 0,
+    "never_assessable": [],
+    "floor_pct": 0.0,
+    "fail_rates": {
+     "visa_data_classification": 96.4,
+     "visa_secure_handling": 61.8,
+     "visa_no_unauthorized_storage": 94.7,
+     "visa_transaction_completeness": 37.0,
+     "visa_fraud_readiness": 71.8,
+     "visa_cross_system_consistency": 72.4
+    }
+   },
+   "AML / FATF": {
+    "rules": 8,
+    "weight": 34,
+    "unconditional": [],
+    "unconditional_weight": 0,
+    "never_assessable": [],
+    "floor_pct": 0.0,
+    "fail_rates": {
+     "aml_kyc_identifier": 65.6,
+     "aml_address_completeness": 86.4,
+     "aml_source_of_funds": 76.1,
+     "aml_traceability": 70.2,
+     "aml_suspicious_patterns": 17.5,
+     "aml_audit_trail": 65.0,
+     "aml_benford_anomaly": 56.1,
+     "aml_lei_validity": 98.5
+    }
+   },
+   "PCI DSS": {
+    "rules": 7,
+    "weight": 30,
+    "unconditional": [],
+    "unconditional_weight": 0,
+    "never_assessable": [
+     "pci_secure_transmission"
+    ],
+    "floor_pct": 0.0,
+    "fail_rates": {
+     "pci_no_cvv": 24.3,
+     "pci_pan_masking": 94.7,
+     "pci_restricted_access": 76.7,
+     "pci_secure_transmission": 0.0,
+     "pci_data_lifecycle": 81.2,
+     "pci_metadata_processing": 83.7,
+     "pci_pan_in_free_text": 35.2
+    }
+   },
+   "Basel II / III": {
+    "rules": 7,
+    "weight": 30,
+    "unconditional": [],
+    "unconditional_weight": 0,
+    "never_assessable": [],
+    "floor_pct": 0.0,
+    "fail_rates": {
+     "basel_amount_accuracy": 68.9,
+     "basel_arithmetic_consistency": 37.5,
+     "basel_referential_integrity": 77.4,
+     "basel_duplicate_prevention": 87.1,
+     "basel_cross_ledger": 86.2,
+     "basel_timeliness": 85.9,
+     "basel_counterparty_lei": 98.5
+    }
+   }
+  }
+ },
+ "scaling": [
+  {
+   "rows": 1000,
+   "profile_v1_s": 0.088,
+   "profile_v2_s": 0.713,
+   "profile_v2_pandas_s": 0.293,
+   "profile_v2_file_s": 2.101,
+   "file_python_peak_mb": 2.3,
+   "engine_v1_ms": 0.797,
+   "engine_v2_ms": 4.997,
+   "projection_v1_bytes": 11823,
+   "projection_v2_bytes": 29763,
+   "dataframe_bytes": 1748868,
+   "reduction_v2": 59
+  },
+  {
+   "rows": 10000,
+   "profile_v1_s": 0.458,
+   "profile_v2_s": 1.784,
+   "profile_v2_pandas_s": 1.355,
+   "profile_v2_file_s": 10.075,
+   "file_python_peak_mb": 19.6,
+   "engine_v1_ms": 0.815,
+   "engine_v2_ms": 5.206,
+   "projection_v1_bytes": 11846,
+   "projection_v2_bytes": 29801,
+   "dataframe_bytes": 17486177,
+   "reduction_v2": 587
+  },
+  {
+   "rows": 100000,
+   "profile_v1_s": 5.014,
+   "profile_v2_s": 11.564,
+   "profile_v2_pandas_s": 9.177,
+   "profile_v2_file_s": 79.878,
+   "file_python_peak_mb": 194.1,
+   "engine_v1_ms": 0.809,
+   "engine_v2_ms": 5.22,
+   "projection_v1_bytes": 11863,
+   "projection_v2_bytes": 29852,
+   "dataframe_bytes": 174865847,
+   "reduction_v2": 5858
+  }
+ ],
+ "determinism_distinct_reports": 1,
+ "rename_sensitivity": {
+  "General Transaction": {
+   "v1_drop": 12.0,
+   "v2_drop": 23.3
+  },
+  "GDPR": {
+   "v1_drop": 28.6,
+   "v2_drop": 61.4
+  },
+  "Visa CEDP": {
+   "v1_drop": 26.9,
+   "v2_drop": 21.2
+  },
+  "AML / FATF": {
+   "v1_drop": 100.0,
+   "v2_drop": 76.5
+  },
+  "PCI DSS": {
+   "v1_drop": 28.0,
+   "v2_drop": 20.5
+  },
+  "Basel II / III": {
+   "v1_drop": -7.7,
+   "v2_drop": 25.2
+  }
+ },
+ "engine_parity": {
+  "D1 governed": 0,
+  "D2 defective": 0,
+  "D3 card leak": 0,
+  "D4 opaque": 0,
+  "D5 spoofed": 0
+ },
+ "rule_count": 66,
+ "corpus": {
+  "D1 governed": {
+   "rows": 5000,
+   "cols": 29
+  },
+  "D2 defective": {
+   "rows": 5000,
+   "cols": 28
+  },
+  "D3 card leak": {
+   "rows": 2000,
+   "cols": 32
+  },
+  "D4 opaque": {
+   "rows": 5000,
+   "cols": 29
+  },
+  "D5 spoofed": {
+   "rows": 2000,
+   "cols": 32
+  }
+ }
+}

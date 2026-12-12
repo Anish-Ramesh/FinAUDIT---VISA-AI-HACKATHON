@@ -20,3 +20,11 @@ services:
         sync: false
       - key: FINAUDIT_MAX_UPLOAD_MB
         value: 50
+      # Phase 2.1: live reference data (currencies, FX; GLEIF/SEC with a Finance plan)
+      - key: APIZIE_API_KEY
+        sync: false
+      # Reasoning model for the advisory node, fast model for chat and schema mapping
+      - key: FINAUDIT_REASONING_MODEL
+        value: gemini-3.1-pro-preview
+      - key: FINAUDIT_FAST_MODEL
+        value: gemini-3-flash-preview

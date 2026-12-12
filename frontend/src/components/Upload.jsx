@@ -7,15 +7,18 @@ const STEPS = [
   'Parsing file in memory',
   'Profiling statistics + value detectors',
   'Discarding raw records',
-  'Evaluating 60 deterministic rules',
-  'Agent pipeline + narrative verification',
+  'Evaluating 66 deterministic rules',
+  'Retrieving regulatory clauses',
+  'AI advisory + narrative verification',
+  'Generating SQL / test fixes',
   'Signing report (RSA-PSS)',
 ];
 
 const FEATURES = [
   ['shield', 'Metadata-only', 'Records are reduced to statistics in memory and discarded. No value reaches the AI.'],
-  ['check', 'Deterministic verdicts', '60 rules across six standards compute every score. The model only explains.'],
-  ['eye', 'Value-level detectors', 'Luhn PAN checks, date validity and ISO code membership, counted inside the boundary.'],
+  ['check', 'Deterministic verdicts', '66 rules across six standards compute every score. The model only explains, with cited clauses.'],
+  ['eye', 'Value-level detectors', 'Luhn PANs, LEI check digits, PII inside notes, Benford anomalies: counted inside the boundary.'],
+  ['spark', 'Executable fixes', 'Every audit ships a DuckDB fix script, a Great Expectations suite and dbt tests.'],
   ['lock', 'Signed and chained', 'Every report is RSA-PSS signed and appended to a hash-chained audit ledger.'],
 ];
 
@@ -23,6 +26,7 @@ const Upload = ({ onComplete, history, onClearHistory }) => {
   const [file, setFile] = useState(null);
   const [standard, setStandard] = useState('General Transaction');
   const [privacy, setPrivacy] = useState('standard');
+  const [refData, setRefData] = useState(true);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
   const [error, setError] = useState(null);
@@ -38,7 +42,7 @@ const Upload = ({ onComplete, history, onClearHistory }) => {
     setStep(0);
     timer.current = setInterval(() => setStep(s => Math.min(s + 1, STEPS.length - 1)), 650);
     try {
-      const report = await api.analyze(f, standard, privacy);
+      const report = await api.analyze(f, standard, privacy, refData);
       onComplete(report);
     } catch (e) {
       setError(e.message);
@@ -62,9 +66,10 @@ const Upload = ({ onComplete, history, onClearHistory }) => {
     setBusy(true);
     setError(null);
     try {
-      onComplete(await api.reEvaluate(h.metadata, h.standard, h.filename));
+      if (!h.provenance) throw new Error('This saved audit predates signed history; upload the file again.');
+      onComplete(await api.reopen(h));
     } catch (e) {
-      setError(e.message);
+      setError(e.status === 403 ? `The saved profile no longer matches its signature: ${e.message}` : e.message);
     } finally {
       setBusy(false);
     }
@@ -125,6 +130,15 @@ const Upload = ({ onComplete, history, onClearHistory }) => {
               </span>
             </div>
           </div>
+
+          <label className="row" style={{ marginTop: 14, gap: 10, fontSize: 13, alignItems: 'flex-start' }}>
+            <input type="checkbox" checked={refData} onChange={e => setRefData(e.target.checked)} disabled={busy} style={{ marginTop: 3 }} />
+            <span>
+              <b>Live reference data</b> <span className="faint">(Apizie)</span> — check currencies against today's traded list,
+              convert volume to USD with ECB rates, and look up LEIs in GLEIF when the plan allows. Only public reference
+              data and distinct LEIs leave the server; never rows.
+            </span>
+          </label>
 
           {error && <div className="callout callout-fail" style={{ marginTop: 16 }}><Icon name="alert" /> {error}</div>}
 

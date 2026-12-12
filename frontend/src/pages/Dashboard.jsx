@@ -5,6 +5,7 @@ import Overview from '../components/tabs/Overview';
 import Matrix from '../components/tabs/Matrix';
 import Rules from '../components/tabs/Rules';
 import Columns from '../components/tabs/Columns';
+import FixKit from '../components/tabs/FixKit';
 import Drift from '../components/tabs/Drift';
 import Trust from '../components/tabs/Trust';
 import { api } from '../lib/api';
@@ -20,14 +21,16 @@ const Dashboard = ({ report, onReport, history }) => {
   const counts = scores.rule_counts || {};
   const flagged = useMemo(() => Object.values(report.column_map || {}).filter(c => c.sensitive).length, [report]);
 
-  const switchStandard = async (std, baseline = null) => {
-    if (std === standard && !baseline) return;
-    setBusy(std);
+  // Every re-score sends the signed provenance; the server refuses metadata that was edited client-side.
+  const rescore = async (std, extra = {}, label = std) => {
+    setBusy(label);
     setError(null);
     try {
-      onReport(await api.reEvaluate(metadata, std, filename, baseline));
+      onReport(await api.reEvaluate(report, std, extra));
+      return true;
     } catch (e) {
       setError(`Could not re-evaluate: ${e.message}`);
+      return false;
     } finally {
       setBusy(null);
     }
@@ -38,7 +41,8 @@ const Dashboard = ({ report, onReport, history }) => {
     ['matrix', 'Standards matrix', 'grid'],
     ['rules', 'Rules', 'list', counts.failed],
     ['columns', 'Column intelligence', 'columns', flagged || null],
-    ['drift', 'Schema drift', 'drift'],
+    ['fix', 'Fix kit', 'code'],
+    ['drift', 'Drift & history', 'drift'],
     ['trust', 'Trust & verification', 'key'],
   ];
 
@@ -51,15 +55,17 @@ const Dashboard = ({ report, onReport, history }) => {
           <div className="row-wrap faint" style={{ fontSize: 12.5, marginTop: 6 }}>
             <span className="num">{metadata.total_rows?.toLocaleString()} rows</span>·
             <span className="num">{metadata.total_columns} columns</span>·
-            <span>privacy: {metadata.privacy_mode || 'standard'}</span>
-            {report.baseline_used && <span className="chip chip-brand">scored against baseline</span>}
+            <span>privacy: {metadata.privacy_mode || 'standard'}</span>·
+            <span>engine: {metadata.engine}</span>
+            {report.aliases && <span className="chip chip-brand">{Object.keys(report.aliases).length} confirmed mapping(s)</span>}
+            {report.baseline && <span className="chip chip-outline">drift baseline: {report.baseline.source}</span>}
           </div>
         </div>
         <div className="stack" style={{ gap: 6, alignItems: 'flex-end' }}>
           <span className="eyebrow">Standard</span>
           <div className="seg" role="group" aria-label="Compliance standard">
             {STANDARDS.map(s => (
-              <button key={s} aria-pressed={s === standard} onClick={() => switchStandard(s)} disabled={!!busy}>
+              <button key={s} aria-pressed={s === standard} onClick={() => s !== standard && rescore(s)} disabled={!!busy}>
                 {busy === s ? 'Scoring…' : s.replace(' Transaction', '')}
               </button>
             ))}
@@ -80,17 +86,21 @@ const Dashboard = ({ report, onReport, history }) => {
 
       <div key={`${tab}-${standard}`} className="fade-in">
         {tab === 'overview' && <Overview report={report} onTab={setTab} />}
-        {tab === 'matrix' && <Matrix report={report} onSwitch={(s) => { switchStandard(s); setTab('overview'); }} />}
+        {tab === 'matrix' && <Matrix report={report} onSwitch={(s) => { rescore(s); setTab('overview'); }} />}
         {tab === 'rules' && <Rules report={report} />}
-        {tab === 'columns' && <Columns report={report} />}
-        {tab === 'drift' && <Drift report={report} history={history} onScoreWithBaseline={(b) => switchStandard(standard, b)} />}
+        {tab === 'columns' && <Columns report={report}
+          onApplyMappings={(aliases) => rescore(standard, { aliases }, 'mappings')} />}
+        {tab === 'fix' && <FixKit report={report} />}
+        {tab === 'drift' && <Drift report={report} history={history}
+          onScoreWithBaseline={(fp) => rescore(standard, { baselineFingerprint: fp }, 'baseline')} />}
         {tab === 'trust' && <Trust report={report} />}
       </div>
 
       {busy && (
         <div className="overlay">
           <div className="card row" style={{ padding: '18px 22px' }}>
-            <span className="spinner" /> Re-scoring the saved profile against <b>{busy}</b>… no re-upload needed.
+            <span className="spinner" /> Re-scoring the signed profile{busy === 'mappings' ? ' with your confirmed mappings'
+              : busy === 'baseline' ? ' against the selected baseline' : ` against ${busy}`}… no re-upload needed.
           </div>
         </div>
       )}

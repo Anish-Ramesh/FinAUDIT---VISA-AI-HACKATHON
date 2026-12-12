@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "finaudit"
+version = "2.1.0"
+description = "Agentic platform for privacy-preserving financial data governance and compliance (metadata-only, signed)"
+requires-python = ">=3.11"
+dependencies = [
+  "pandas>=2.2", "numpy>=1.26", "duckdb>=1.1", "pyarrow>=15", "cryptography>=42", "pyyaml>=6",
+  "python-dotenv>=1.0", "requests>=2.31", "fastapi>=0.110", "python-multipart>=0.0.9", "sqlalchemy>=2.0",
+]
+
+[project.optional-dependencies]
+server = ["uvicorn>=0.29", "langgraph>=1.0", "langchain-core>=1.0", "langchain-google-genai>=4.0", "openpyxl>=3.1"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+finaudit = "finaudit_cli:main"
+
+[tool.setuptools]
+py-modules = ["finaudit_cli", "main"]
+
+[tool.setuptools.packages.find]
+include = ["ai*", "api*", "core*", "services*", "benchmarks*"]
+
+[tool.setuptools.package-data]
+ai = ["regulations.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

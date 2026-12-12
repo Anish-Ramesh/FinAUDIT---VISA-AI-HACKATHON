@@ -29,6 +29,7 @@ const Matrix = ({ report, onSwitch }) => {
                 <span>binary {fmt(r.binary_score)}</span>
                 <span>coverage {fmt(r.coverage)}%</span>
                 <span>{r.rule_counts?.failed ?? 0} failed</span>
+                {r.blockers?.length > 0 && <span style={{ color: 'var(--fail)', fontWeight: 700 }}>{r.blockers.length} blocker(s)</span>}
                 <span title="Phase 1 scoring formula">P1 {fmt(r.legacy_score)}</span>
               </div>
               <div className="faint" style={{ fontSize: 12, marginTop: 8 }}>{STANDARD_INFO[s]}</div>

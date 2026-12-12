@@ -2,14 +2,15 @@ import { useEffect, useState } from 'react';
 import Icon from '../Icon';
 import { api } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
+import { verifyInBrowser } from '../../lib/verify';
 
-function Checks({ result }) {
+function Checks({ result, title }) {
   if (!result) return null;
   return (
     <div className={`callout ${result.valid ? 'callout-pass' : 'callout-fail'}`} style={{ display: 'block', marginTop: 12 }}>
-      <div style={{ fontWeight: 700, marginBottom: 6 }}>{result.valid ? 'Report is authentic and unmodified' : 'Verification failed'}</div>
-      {result.checks.map(c => (
-        <div key={c.check} className="row" style={{ gap: 8, fontSize: 12.5, alignItems: 'flex-start' }}>
+      <div style={{ fontWeight: 700, marginBottom: 6 }}>{title ? `${title}: ` : ''}{result.valid ? 'Report is authentic and unmodified' : 'Verification failed'}</div>
+      {result.checks.map((c, i) => (
+        <div key={c.check || i} className="row" style={{ gap: 8, fontSize: 12.5, alignItems: 'flex-start' }}>
           <Icon name={c.ok ? 'check' : c.informational ? 'info' : 'x'} size={14}
             style={{ color: c.ok ? 'var(--pass)' : c.informational ? 'var(--na)' : 'var(--fail)', marginTop: 2 }} />
           <span>{c.detail}</span>
@@ -29,6 +30,7 @@ const Field = ({ label, value, mono = true }) => (
 const Trust = ({ report }) => {
   const p = report.provenance || {};
   const [result, setResult] = useState(null);
+  const [local, setLocal] = useState(null);
   const [fileResult, setFileResult] = useState(null);
   const [ledger, setLedger] = useState(null);
   const [key, setKey] = useState(null);
@@ -41,7 +43,11 @@ const Trust = ({ report }) => {
 
   const verifyThis = async () => {
     setBusy(true);
-    try { setResult(await api.verify(p, report)); } finally { setBusy(false); }
+    try {
+      const pk = key || await api.publicKey();
+      setLocal(await verifyInBrowser(p, pk.public_key_pem, pk.salt_length || 222));
+      setResult(await api.verify(p, report));
+    } finally { setBusy(false); }
   };
 
   const verifyFile = async (e) => {
@@ -80,7 +86,8 @@ const Trust = ({ report }) => {
           <button className="btn btn-primary" style={{ marginTop: 14 }} onClick={verifyThis} disabled={busy}>
             <Icon name="shield" /> {busy ? 'Verifying…' : 'Verify this report'}
           </button>
-          <Checks result={result} />
+          <Checks result={local} title="In your browser (WebCrypto)" />
+          <Checks result={result} title="Service (record + report body)" />
         </div>
 
         <div className="stack">
@@ -99,7 +106,7 @@ const Trust = ({ report }) => {
             <pre className="mono" style={{ margin: 0, fontSize: 10.5, maxHeight: 120, overflow: 'auto', background: 'var(--bg-sunken)', padding: 10, borderRadius: 8, color: 'var(--text-2)' }}>
               {key?.public_key_pem || 'Unavailable'}
             </pre>
-            <p className="faint" style={{ fontSize: 11.5, marginTop: 8 }}>Served at <code>/api/public-key</code>. The timestamp is asserted by the issuer, not by a third-party time authority.</p>
+            <p className="faint" style={{ fontSize: 11.5, marginTop: 8 }}>Served at <code>/api/attestation/public-key</code>. Anyone can check a report at <a href="#verify">the verification page</a>. The timestamp is asserted by the issuer, not by a third-party time authority.</p>
           </div>
         </div>
       </div>

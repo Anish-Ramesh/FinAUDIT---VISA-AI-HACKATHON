@@ -9,6 +9,8 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.pop("GOOGLE_API_KEY", None)
 os.environ["FINAUDIT_LEDGER_PATH"] = os.path.join(os.path.dirname(__file__), "_ledger_test.jsonl")
+os.environ["FINAUDIT_HISTORY_DB"] = os.path.join(os.path.dirname(__file__), "_history_test.db")
+os.environ["APIZIE_API_KEY"] = ""
 
 from benchmarks.datasets import card_leak, defective, governed, spoofed  # noqa: E402
 from benchmarks.fuzz import fuzz  # noqa: E402
@@ -62,7 +64,7 @@ def test_event_time(name):
 # --- the Phase 1 defects are fixed -----------------------------------------
 def test_governed_dataset_scores_100(d1):
     s = calculate_scores(general(d1))
-    assert s["overall_score"] == 100.0
+    assert s["overall_score"] == 100.0, [k for k, r in s["rule_results"].items() if r["passed"] is False]
     assert s["rule_counts"]["failed"] == 0
 
 
@@ -211,18 +213,22 @@ def test_api_end_to_end():
     assert res["analysis"]["grounding"]["failing_rules_covered"] > 0
     v = c.post("/api/verify", json={"provenance": res["provenance"], "report": res}).json()
     assert v["valid"] is True
+    unsigned = c.post("/api/analyze/re-evaluate", json={"metadata": res["metadata"], "standard": "GDPR",
+                                                        "filename": "s.csv"})
+    assert unsigned.status_code == 403
     res2 = c.post("/api/analyze/re-evaluate", json={"metadata": res["metadata"], "standard": "GDPR",
-                                                    "filename": "s.csv"}).json()
+                                                    "filename": "s.csv", "provenance": res["provenance"]}).json()
     assert res2["standard"] == "GDPR"
     assert c.post("/api/analyze", files={"file": ("x.txt", b"a", "text/plain")}).status_code == 400
     assert c.get("/api/ledger").json()["integrity"]["valid"] is True
 
 
 def teardown_module(_):
-    try:
-        os.remove(os.environ["FINAUDIT_LEDGER_PATH"])
-    except OSError:
-        pass
+    for k in ("FINAUDIT_LEDGER_PATH", "FINAUDIT_HISTORY_DB"):
+        try:
+            os.remove(os.environ[k])
+        except OSError:
+            pass
 
 
 def test_verify_survives_javascript_json_roundtrip():

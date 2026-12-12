@@ -145,11 +145,25 @@ CONCEPTS = {
     "status": {"status", "state", "stage", "outcome", "result"},
     "name": {"name", "first name", "last name", "full name", "surname", "given name",
              "holder name", "cardholder name"},
+    "lei": {"lei", "legal entity identifier", "lei code", "counterparty lei", "issuer lei"},
+    "free_text": {"note", "notes", "description", "desc", "comment", "comments", "memo", "remark",
+                  "remarks", "narrative", "narration", "details", "message", "reason", "free text",
+                  "freetext", "instructions", "reference text"},
+    "txn_type": {"transaction type", "txn type", "type", "kind", "direction", "debit credit", "dr cr",
+                 "drcr", "is refund", "refund flag", "entry type", "side", "flow", "category"},
+    "ticker": {"ticker", "symbol", "stock symbol", "issuer ticker"},
     "total": {"total", "gross", "grand total", "amount total"},
     "component": {"subtotal", "net", "tax", "vat", "fee", "fees", "tip", "shipping",
                   "surcharge", "discount", "gst"},
 }
 
+
+# Row labels that legitimately carry a negative amount (refunds, reversals, outflows)
+SIGNED_ROW_LABELS = frozenset({
+    "refund", "refunded", "credit", "cr", "reversal", "reversed", "chargeback", "return", "returned",
+    "adjustment", "debit", "dr", "withdrawal", "outflow", "void", "voided", "credit_note", "credit note",
+    "true", "1", "yes", "y",
+})
 
 # Tokens that veto a concept even when a concept token is present
 # (``ip_address`` is not a postal address, ``tax_id`` is not a monetary amount).

@@ -96,10 +96,16 @@ class ProvenanceService:
         return hashlib.sha256(canonical(data)).hexdigest()
 
     @staticmethod
-    def build_record(filename, standard, scores, metadata, analysis) -> dict:
-        """The attested record A. Binds every number the report shows."""
+    def build_record(filename, standard, scores, metadata, analysis, extras: dict | None = None) -> dict:
+        """The attested record A. Binds every number the report shows.
+
+        ``extras`` (Phase 2.1): confirmed column mappings, the drift baseline's
+        fingerprint, and digests of the generated remediation artifacts and of
+        the external reference context.
+        """
         fp = provenance_service.compute_fingerprint
-        return {
+        extra = {k: v for k, v in (extras or {}).items() if v not in (None, {}, [])}
+        return {**extra, 
             "filename": filename,
             "standard": standard,
             "health_score": scores.get("health_score"),
@@ -199,7 +205,7 @@ class ProvenanceService:
         if report is not None and record is not None:
             rebuilt = self.build_record(report.get("filename"), report.get("standard"),
                                         report.get("scores", {}), report.get("metadata", {}),
-                                        report.get("analysis"))
+                                        report.get("analysis"), report_extras(report))
             diffs = [k for k in rebuilt if rebuilt[k] != record.get(k)]
             checks.append({"check": "report_body", "ok": not diffs,
                            "detail": "Report body matches the attested record" if not diffs
@@ -217,6 +223,36 @@ class ProvenanceService:
                        else "Fingerprint not in this instance's ledger (issued elsewhere or before restart)"})
         valid = all(c["ok"] for c in checks if not c.get("informational"))
         return {"valid": valid, "checks": checks, "key_id": self.key_id()}
+
+
+    def verify_context(self, provenance: dict | None, metadata: dict | None = None, scores: dict | None = None,
+                       analysis: dict | None = None) -> tuple:
+        """Is this client-supplied context exactly what we signed? -> (ok, reason)."""
+        if not provenance or not isinstance(provenance, dict):
+            return False, "missing provenance: send the signed report's provenance block"
+        res = self.verify(provenance)
+        if not res["valid"]:
+            return False, "signature invalid: " + "; ".join(c["detail"] for c in res["checks"] if not c["ok"])
+        rec = provenance.get("record") or {}
+        if metadata is not None and self.compute_fingerprint(metadata) != rec.get("metadata_hash"):
+            return False, "metadata does not match the signed report"
+        if scores is not None:
+            if self.compute_fingerprint(scores.get("rule_results", {})) != rec.get("rules_hash"):
+                return False, "rule results do not match the signed report"
+            if canonical(scores.get("health_score")) != canonical(rec.get("health_score")):
+                return False, "score does not match the signed report"
+        if analysis is not None and rec.get("analysis_summary_hash") and                 self.compute_fingerprint(analysis) != rec.get("analysis_summary_hash"):
+            return False, "analysis does not match the signed report"
+        return True, "ok"
+
+
+def report_extras(report: dict) -> dict:
+    """The optional record fields, rebuilt from a report body (must mirror endpoints._evaluate)."""
+    fp = lambda x: hashlib.sha256(canonical(x)).hexdigest() if x else None  # noqa: E731
+    return {"aliases_hash": fp(report.get("aliases")),
+            "baseline_fingerprint": (report.get("baseline") or {}).get("fingerprint"),
+            "artifacts_hash": fp(report.get("artifacts")),
+            "market_context_hash": fp(report.get("market_context"))}
 
 
 provenance_service = ProvenanceService()

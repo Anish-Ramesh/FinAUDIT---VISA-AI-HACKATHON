@@ -2,10 +2,10 @@
  "matrix": {
   "D1 governed": {
    "General Transaction": {
-    "v1": 91.0,
+    "v1": 86.0,
     "v2": 100.0,
     "v2_binary": 100.0,
-    "v2_coverage": 94.0
+    "v2_coverage": 94.17
    },
    "GDPR": {
     "v1": 100.0,
@@ -29,10 +29,10 @@
     "v1": 100.0,
     "v2": 100.0,
     "v2_binary": 100.0,
-    "v2_coverage": 88.0
+    "v2_coverage": 90.0
    },
    "Basel II / III": {
-    "v1": 100.0,
+    "v1": 80.77,
     "v2": 100.0,
     "v2_binary": 100.0,
     "v2_coverage": 100.0
@@ -41,14 +41,14 @@
   "D2 defective": {
    "General Transaction": {
     "v1": 69.0,
-    "v2": 83.18,
-    "v2_binary": 64.89,
-    "v2_coverage": 94.0
+    "v2": 81.93,
+    "v2_binary": 62.89,
+    "v2_coverage": 94.17
    },
    "GDPR": {
     "v1": 100.0,
-    "v2": 100.0,
-    "v2_binary": 100.0,
+    "v2": 92.5,
+    "v2_binary": 87.5,
     "v2_coverage": 100.0
    },
    "Visa CEDP": {
@@ -59,29 +59,29 @@
    },
    "AML / FATF": {
     "v1": 81.48,
-    "v2": 62.96,
-    "v2_binary": 62.96,
+    "v2": 60.59,
+    "v2_binary": 50.0,
     "v2_coverage": 100.0
    },
    "PCI DSS": {
     "v1": 100.0,
     "v2": 100.0,
     "v2_binary": 100.0,
-    "v2_coverage": 88.0
+    "v2_coverage": 90.0
    },
    "Basel II / III": {
     "v1": 80.77,
-    "v2": 69.76,
-    "v2_binary": 26.92,
+    "v2": 72.75,
+    "v2_binary": 23.33,
     "v2_coverage": 100.0
    }
   },
   "D3 card leak": {
    "General Transaction": {
-    "v1": 86.0,
-    "v2": 89.36,
-    "v2_binary": 89.36,
-    "v2_coverage": 94.0
+    "v1": 81.0,
+    "v2": 89.69,
+    "v2_binary": 89.69,
+    "v2_coverage": 94.17
    },
    "GDPR": {
     "v1": 100.0,
@@ -103,12 +103,12 @@
    },
    "PCI DSS": {
     "v1": 40.0,
-    "v2": 31.82,
-    "v2_binary": 31.82,
-    "v2_coverage": 88.0
+    "v2": 44.44,
+    "v2_binary": 44.44,
+    "v2_coverage": 90.0
    },
    "Basel II / III": {
-    "v1": 100.0,
+    "v1": 80.77,
     "v2": 100.0,
     "v2_binary": 100.0,
     "v2_coverage": 100.0
@@ -117,15 +117,15 @@
   "D4 opaque": {
    "General Transaction": {
     "v1": 74.0,
-    "v2": 81.94,
-    "v2_binary": 81.94,
-    "v2_coverage": 72.0
+    "v2": 76.81,
+    "v2_binary": 75.0,
+    "v2_coverage": 69.9
    },
    "GDPR": {
     "v1": 71.43,
     "v2": 38.57,
     "v2_binary": 35.71,
-    "v2_coverage": 100.0
+    "v2_coverage": 87.5
    },
    "Visa CEDP": {
     "v1": 53.85,
@@ -135,29 +135,29 @@
    },
    "AML / FATF": {
     "v1": 0.0,
-    "v2": 14.81,
-    "v2_binary": 14.81,
+    "v2": 23.53,
+    "v2_binary": 23.53,
     "v2_coverage": 100.0
    },
    "PCI DSS": {
     "v1": 72.0,
     "v2": 79.55,
     "v2_binary": 68.18,
-    "v2_coverage": 88.0
+    "v2_coverage": 73.33
    },
    "Basel II / III": {
     "v1": 88.46,
-    "v2": 91.18,
-    "v2_binary": 82.35,
-    "v2_coverage": 65.38
+    "v2": 75.24,
+    "v2_binary": 61.9,
+    "v2_coverage": 70.0
    }
   },
   "D5 spoofed": {
    "General Transaction": {
-    "v1": 91.0,
-    "v2": 94.33,
-    "v2_binary": 93.62,
-    "v2_coverage": 94.0
+    "v1": 86.0,
+    "v2": 94.5,
+    "v2_binary": 93.81,
+    "v2_coverage": 94.17
    },
    "GDPR": {
     "v1": 100.0,
@@ -179,12 +179,12 @@
    },
    "PCI DSS": {
     "v1": 100.0,
-    "v2": 54.55,
-    "v2_binary": 54.55,
-    "v2_coverage": 88.0
+    "v2": 62.96,
+    "v2_binary": 62.96,
+    "v2_coverage": 90.0
    },
    "Basel II / III": {
-    "v1": 100.0,
+    "v1": 80.77,
     "v2": 100.0,
     "v2_binary": 100.0,
     "v2_coverage": 100.0
@@ -194,6 +194,7 @@
  "detection": {
   "P1": {
    "defect": "Duplicate transaction keys (2%)",
+   "standard": "General Transaction",
    "v1": "detected",
    "v1_rules": [
     "uniqueness_transaction_id"
@@ -202,42 +203,52 @@
    "v2_rules": [
     "uniqueness_transaction_id"
    ],
-   "v2_detail": "'transaction_id': 49015 unique of 50000"
+   "v2_detail": "'transaction_id': 49015 unique of 50000",
+   "v1_d1_false_positive": []
   },
   "P2": {
-   "defect": "Negative amounts (400 rows)",
-   "v1": "detected",
-   "v1_rules": [
-    "accuracy_negative_amounts"
-   ],
+   "defect": "Negative amounts not explained by type (400 rows)",
+   "standard": "General Transaction",
+   "v1": "missed",
+   "v1_rules": [],
    "v2": "detected",
    "v2_rules": [
     "accuracy_negative_amounts"
    ],
-   "v2_detail": "1200 negative values in unsigned amount columns (zero and signed/refund columns allowed)"
+   "v2_detail": "1072 negative values not explained by 'transaction_type' (6465 refund/credit/reversal rows accepted)",
+   "v1_d1_false_positive": [
+    "accuracy_negative_amounts"
+   ]
   },
   "P3": {
    "defect": "Records 400 days stale",
+   "standard": "General Transaction",
    "v1": "missed",
    "v1_rules": [],
    "v2": "detected",
    "v2_rules": [
     "timeliness_dataset_age"
    ],
-   "v2_detail": "Dataset recency: newest event 400 days old (SLA 30); forward-dated columns excluded"
+   "v2_detail": "Dataset recency: newest event 400 days old (SLA 30); forward-dated columns excluded",
+   "v1_d1_false_positive": []
   },
   "P4": {
    "defect": "Non-ISO dates in created_at",
+   "standard": "General Transaction",
    "v1": "missed",
    "v1_rules": [],
    "v2": "detected",
    "v2_rules": [
     "validity_date_format"
    ],
-   "v2_detail": "ISO-8601 conformance 50.0%; non-ISO: created_at"
+   "v2_detail": "ISO-8601 conformance 50.0%; non-ISO: created_at",
+   "v1_d1_false_positive": [
+    "validity_date_format"
+   ]
   },
   "P5": {
    "defect": "45% nulls in customer_id",
+   "standard": "General Transaction",
    "v1": "detected",
    "v1_rules": [
     "integrity_referential"
@@ -246,10 +257,12 @@
    "v2_rules": [
     "integrity_referential"
    ],
-   "v2_detail": "Foreign keys 88.8% populated; >20% null: customer_id"
+   "v2_detail": "Foreign keys 88.8% populated; >20% null: customer_id",
+   "v1_d1_false_positive": []
   },
   "P6": {
    "defect": "KYC + source_of_funds dropped",
+   "standard": "General Transaction",
    "v1": "partial",
    "v1_rules": [
     "completeness_source_of_funds"
@@ -259,7 +272,44 @@
     "completeness_kyc_id",
     "completeness_source_of_funds"
    ],
-   "v2_detail": "Dedicated KYC identifier present - not found or not populated; Source-of-funds attribute present - not found or not populated"
+   "v2_detail": "Dedicated KYC identifier present - not found or not populated; Source-of-funds attribute present - not found or not populated",
+   "v1_d1_false_positive": []
+  },
+  "P7": {
+   "defect": "SSNs and e-mails inside free-text notes (3%)",
+   "standard": "General Transaction",
+   "v1": "no rule",
+   "v1_rules": [],
+   "v2": "detected",
+   "v2_rules": [
+    "security_free_text_pii"
+   ],
+   "v2_detail": "SSN/IBAN/e-mail/CARD found inside free text: notes (6.0%)",
+   "v1_d1_false_positive": []
+  },
+  "P8": {
+   "defect": "Fabricated round amounts (35% of rows)",
+   "standard": "AML / FATF",
+   "v1": "no rule",
+   "v1_rules": [],
+   "v2": "detected",
+   "v2_rules": [
+    "aml_benford_anomaly"
+   ],
+   "v2_detail": "First-digit Benford MAD 0.0455 on 'total_amount' (nonconformity; n=50000)",
+   "v1_d1_false_positive": []
+  },
+  "P9": {
+   "defect": "LEIs with broken check digits (10%)",
+   "standard": "AML / FATF",
+   "v1": "no rule",
+   "v1_rules": [],
+   "v2": "detected",
+   "v2_rules": [
+    "aml_lei_validity"
+   ],
+   "v2_detail": "90.0% of LEIs pass the ISO 17442 / ISO 7064 check digits",
+   "v1_d1_false_positive": []
   }
  },
  "collisions": {
@@ -377,9 +427,9 @@
  "fuzz_v1": {
   "profiles": 30000,
   "evaluations": 180000,
-  "seconds": 18.62,
+  "seconds": 44.36,
   "crashes": {
-   "General Transaction": 835,
+   "General Transaction": 865,
    "examples": {
     "General Transaction": "ZeroDivisionError: division by zero"
    }
@@ -404,35 +454,35 @@
     "never_assessable": [],
     "floor_pct": 29.0,
     "fail_rates": {
-     "completeness_mandatory_columns": 64.2,
-     "completeness_mandatory_nulls": 94.5,
-     "completeness_address": 56.3,
-     "completeness_kyc_id": 33.9,
-     "completeness_source_of_funds": 62.8,
-     "completeness_audit_trail": 45.0,
-     "completeness_enhanced_data": 45.8,
-     "validity_date_format": 53.0,
-     "validity_currency_code": 8.2,
-     "validity_country_code": 33.0,
+     "completeness_mandatory_columns": 65.7,
+     "completeness_mandatory_nulls": 93.9,
+     "completeness_address": 55.1,
+     "completeness_kyc_id": 35.8,
+     "completeness_source_of_funds": 64.1,
+     "completeness_audit_trail": 47.0,
+     "completeness_enhanced_data": 44.1,
+     "validity_date_format": 51.2,
+     "validity_currency_code": 7.6,
+     "validity_country_code": 31.4,
      "validity_name_pattern": 0.0,
      "validity_field_length": 0.0,
-     "validity_regex_conformity": 7.7,
+     "validity_regex_conformity": 7.3,
      "validity_schema_type": 0.0,
      "accuracy_impossible_date": 0.0,
-     "accuracy_negative_amounts": 13.7,
+     "accuracy_negative_amounts": 13.5,
      "accuracy_arithmetic": 0.0,
      "accuracy_null_clusters": 60.9,
-     "uniqueness_transaction_id": 71.8,
+     "uniqueness_transaction_id": 72.0,
      "uniqueness_composite_key": 0.0,
-     "uniqueness_primary_key": 71.8,
+     "uniqueness_primary_key": 72.0,
      "consistency_status_mismatch": 0.0,
      "consistency_currency_country": 0.0,
      "consistency_schema_drift": 0.0,
-     "timeliness_dataset_age": 11.5,
-     "timeliness_late_ingestion": 11.5,
-     "integrity_referential": 49.7,
-     "security_pan_storage": 31.5,
-     "security_cvv_storage": 17.5,
+     "timeliness_dataset_age": 11.3,
+     "timeliness_late_ingestion": 11.3,
+     "integrity_referential": 48.0,
+     "security_pan_storage": 29.9,
+     "security_cvv_storage": 16.7,
      "security_metadata_only": 0.0
     }
    },
@@ -447,11 +497,11 @@
     "floor_pct": 17.9,
     "fail_rates": {
      "gdpr_purpose_limitation": 0.0,
-     "gdpr_data_minimization": 27.7,
-     "gdpr_lawful_basis": 45.6,
-     "gdpr_storage_limitation": 62.8,
-     "gdpr_access_restriction": 68.4,
-     "gdpr_metadata_analytics": 42.4
+     "gdpr_data_minimization": 26.1,
+     "gdpr_lawful_basis": 45.5,
+     "gdpr_storage_limitation": 64.0,
+     "gdpr_access_restriction": 69.5,
+     "gdpr_metadata_analytics": 41.3
     }
    },
    "Visa CEDP": {
@@ -467,10 +517,10 @@
     "fail_rates": {
      "visa_data_classification": 0.0,
      "visa_secure_handling": 0.0,
-     "visa_no_unauthorized_storage": 37.4,
-     "visa_transaction_completeness": 96.6,
-     "visa_fraud_readiness": 45.4,
-     "visa_cross_system_consistency": 57.2
+     "visa_no_unauthorized_storage": 35.9,
+     "visa_transaction_completeness": 97.0,
+     "visa_fraud_readiness": 43.5,
+     "visa_cross_system_consistency": 58.6
     }
    },
    "AML / FATF": {
@@ -481,12 +531,12 @@
     "never_assessable": [],
     "floor_pct": 0.0,
     "fail_rates": {
-     "aml_kyc_identifier": 38.9,
-     "aml_address_completeness": 71.7,
-     "aml_source_of_funds": 68.6,
-     "aml_traceability": 63.0,
-     "aml_suspicious_patterns": 74.9,
-     "aml_audit_trail": 57.7
+     "aml_kyc_identifier": 40.6,
+     "aml_address_completeness": 74.0,
+     "aml_source_of_funds": 69.6,
+     "aml_traceability": 59.0,
+     "aml_suspicious_patterns": 76.0,
+     "aml_audit_trail": 54.3
     }
    },
    "PCI DSS": {
@@ -499,12 +549,12 @@
     "never_assessable": [],
     "floor_pct": 12.0,
     "fail_rates": {
-     "pci_no_cvv": 25.0,
-     "pci_pan_masking": 9.7,
-     "pci_restricted_access": 62.3,
+     "pci_no_cvv": 24.0,
+     "pci_pan_masking": 8.7,
+     "pci_restricted_access": 64.0,
      "pci_secure_transmission": 0.0,
-     "pci_data_lifecycle": 68.6,
-     "pci_metadata_processing": 17.8
+     "pci_data_lifecycle": 69.8,
+     "pci_metadata_processing": 16.7
     }
    },
    "Basel II / III": {
@@ -518,11 +568,11 @@
     "never_assessable": [],
     "floor_pct": 30.8,
     "fail_rates": {
-     "basel_amount_accuracy": 12.2,
+     "basel_amount_accuracy": 12.1,
      "basel_arithmetic_consistency": 0.0,
-     "basel_referential_integrity": 66.2,
-     "basel_duplicate_prevention": 40.6,
-     "basel_cross_ledger": 74.7,
+     "basel_referential_integrity": 65.0,
+     "basel_duplicate_prevention": 40.9,
+     "basel_cross_ledger": 75.6,
      "basel_timeliness": 0.0
     }
    }
@@ -531,63 +581,65 @@
  "fuzz_v2": {
   "profiles": 30000,
   "evaluations": 180000,
-  "seconds": 76.79,
+  "seconds": 176.72,
   "crashes": {},
   "standards": {
    "General Transaction": {
-    "rules": 30,
-    "weight": 100,
+    "rules": 31,
+    "weight": 103,
     "unconditional": [],
     "unconditional_weight": 0,
     "never_assessable": [],
     "floor_pct": 0.0,
     "fail_rates": {
-     "completeness_mandatory_columns": 24.0,
+     "completeness_mandatory_columns": 24.6,
      "completeness_mandatory_nulls": 96.7,
-     "completeness_address": 75.5,
-     "completeness_kyc_id": 64.9,
-     "completeness_source_of_funds": 75.8,
-     "completeness_audit_trail": 64.7,
-     "completeness_enhanced_data": 76.4,
-     "validity_date_format": 90.4,
-     "validity_currency_code": 9.7,
-     "validity_country_code": 28.6,
-     "validity_name_pattern": 76.6,
-     "validity_field_length": 88.6,
-     "validity_regex_conformity": 17.4,
-     "validity_schema_type": 23.3,
-     "accuracy_impossible_date": 85.6,
-     "accuracy_negative_amounts": 74.4,
-     "accuracy_arithmetic": 36.0,
-     "accuracy_null_clusters": 61.1,
-     "uniqueness_transaction_id": 72.0,
-     "uniqueness_composite_key": 45.6,
+     "completeness_address": 74.8,
+     "completeness_kyc_id": 65.9,
+     "completeness_source_of_funds": 76.6,
+     "completeness_audit_trail": 65.8,
+     "completeness_enhanced_data": 76.5,
+     "validity_date_format": 90.7,
+     "validity_currency_code": 9.1,
+     "validity_country_code": 27.8,
+     "validity_name_pattern": 76.0,
+     "validity_field_length": 88.4,
+     "validity_regex_conformity": 16.8,
+     "validity_schema_type": 22.4,
+     "accuracy_impossible_date": 85.3,
+     "accuracy_negative_amounts": 69.6,
+     "accuracy_arithmetic": 36.1,
+     "accuracy_null_clusters": 61.2,
+     "uniqueness_transaction_id": 72.2,
+     "uniqueness_composite_key": 46.0,
      "uniqueness_primary_key": 85.0,
-     "consistency_status_mismatch": 54.0,
-     "consistency_currency_country": 28.8,
-     "consistency_schema_drift": 99.8,
-     "timeliness_dataset_age": 86.4,
+     "consistency_status_mismatch": 53.1,
+     "consistency_currency_country": 28.7,
+     "consistency_schema_drift": 100.0,
+     "timeliness_dataset_age": 86.5,
      "timeliness_late_ingestion": 71.9,
-     "integrity_referential": 69.8,
-     "security_pan_storage": 94.0,
-     "security_cvv_storage": 25.0,
-     "security_metadata_only": 31.4
+     "integrity_referential": 69.2,
+     "security_pan_storage": 94.2,
+     "security_cvv_storage": 24.0,
+     "security_metadata_only": 30.5,
+     "security_free_text_pii": 82.2
     }
    },
    "GDPR": {
-    "rules": 6,
-    "weight": 28,
+    "rules": 7,
+    "weight": 32,
     "unconditional": [],
     "unconditional_weight": 0,
     "never_assessable": [],
     "floor_pct": 0.0,
     "fail_rates": {
-     "gdpr_purpose_limitation": 78.4,
-     "gdpr_data_minimization": 72.0,
-     "gdpr_lawful_basis": 78.4,
-     "gdpr_storage_limitation": 79.9,
-     "gdpr_access_restriction": 79.8,
-     "gdpr_metadata_analytics": 42.6
+     "gdpr_purpose_limitation": 79.8,
+     "gdpr_data_minimization": 71.7,
+     "gdpr_lawful_basis": 79.8,
+     "gdpr_storage_limitation": 80.9,
+     "gdpr_access_restriction": 80.4,
+     "gdpr_metadata_analytics": 41.2,
+     "gdpr_free_text_pii": 72.5
     }
    },
    "Visa CEDP": {
@@ -598,33 +650,35 @@
     "never_assessable": [],
     "floor_pct": 0.0,
     "fail_rates": {
-     "visa_data_classification": 95.6,
-     "visa_secure_handling": 62.9,
-     "visa_no_unauthorized_storage": 94.0,
-     "visa_transaction_completeness": 36.5,
-     "visa_fraud_readiness": 72.2,
-     "visa_cross_system_consistency": 71.4
+     "visa_data_classification": 95.9,
+     "visa_secure_handling": 60.7,
+     "visa_no_unauthorized_storage": 94.2,
+     "visa_transaction_completeness": 37.4,
+     "visa_fraud_readiness": 72.8,
+     "visa_cross_system_consistency": 72.8
     }
    },
    "AML / FATF": {
-    "rules": 6,
-    "weight": 27,
+    "rules": 8,
+    "weight": 34,
     "unconditional": [],
     "unconditional_weight": 0,
     "never_assessable": [],
     "floor_pct": 0.0,
     "fail_rates": {
-     "aml_kyc_identifier": 64.9,
-     "aml_address_completeness": 85.0,
-     "aml_source_of_funds": 75.8,
-     "aml_traceability": 72.3,
-     "aml_suspicious_patterns": 17.5,
-     "aml_audit_trail": 64.7
+     "aml_kyc_identifier": 65.9,
+     "aml_address_completeness": 85.9,
+     "aml_source_of_funds": 76.6,
+     "aml_traceability": 69.5,
+     "aml_suspicious_patterns": 17.7,
+     "aml_audit_trail": 65.8,
+     "aml_benford_anomaly": 57.9,
+     "aml_lei_validity": 98.6
     }
    },
    "PCI DSS": {
-    "rules": 6,
-    "weight": 25,
+    "rules": 7,
+    "weight": 30,
     "unconditional": [],
     "unconditional_weight": 0,
     "never_assessable": [
@@ -632,28 +686,30 @@
     ],
     "floor_pct": 0.0,
     "fail_rates": {
-     "pci_no_cvv": 25.0,
-     "pci_pan_masking": 94.0,
-     "pci_restricted_access": 75.4,
+     "pci_no_cvv": 24.0,
+     "pci_pan_masking": 94.2,
+     "pci_restricted_access": 77.0,
      "pci_secure_transmission": 0.0,
-     "pci_data_lifecycle": 79.9,
-     "pci_metadata_processing": 82.5
+     "pci_data_lifecycle": 80.9,
+     "pci_metadata_processing": 82.9,
+     "pci_pan_in_free_text": 35.5
     }
    },
    "Basel II / III": {
-    "rules": 6,
-    "weight": 26,
+    "rules": 7,
+    "weight": 30,
     "unconditional": [],
     "unconditional_weight": 0,
     "never_assessable": [],
     "floor_pct": 0.0,
     "fail_rates": {
-     "basel_amount_accuracy": 73.6,
-     "basel_arithmetic_consistency": 36.0,
-     "basel_referential_integrity": 77.0,
-     "basel_duplicate_prevention": 87.0,
-     "basel_cross_ledger": 84.5,
-     "basel_timeliness": 86.4
+     "basel_amount_accuracy": 68.7,
+     "basel_arithmetic_consistency": 36.1,
+     "basel_referential_integrity": 76.5,
+     "basel_duplicate_prevention": 87.4,
+     "basel_cross_ledger": 85.2,
+     "basel_timeliness": 86.5,
+     "basel_counterparty_lei": 98.6
     }
    }
   }
@@ -661,65 +717,80 @@
  "scaling": [
   {
    "rows": 1000,
-   "profile_v1_s": 0.043,
-   "profile_v2_s": 0.116,
-   "engine_v1_ms": 0.389,
-   "engine_v2_ms": 2.112,
-   "projection_v1_bytes": 10489,
-   "projection_v2_bytes": 20931,
-   "dataframe_bytes": 1493576,
-   "reduction_v2": 71
+   "profile_v1_s": 0.069,
+   "profile_v2_s": 0.402,
+   "profile_v2_pandas_s": 0.379,
+   "profile_v2_file_s": 0.652,
+   "file_python_peak_mb": 2.3,
+   "engine_v1_ms": 0.937,
+   "engine_v2_ms": 4.903,
+   "projection_v1_bytes": 11823,
+   "projection_v2_bytes": 29730,
+   "dataframe_bytes": 1748868,
+   "reduction_v2": 59
   },
   {
    "rows": 10000,
-   "profile_v1_s": 0.256,
-   "profile_v2_s": 0.55,
-   "engine_v1_ms": 0.398,
-   "engine_v2_ms": 2.163,
-   "projection_v1_bytes": 10528,
-   "projection_v2_bytes": 20975,
-   "dataframe_bytes": 14934808,
-   "reduction_v2": 712
+   "profile_v1_s": 0.555,
+   "profile_v2_s": 0.965,
+   "profile_v2_pandas_s": 1.287,
+   "profile_v2_file_s": 1.667,
+   "file_python_peak_mb": 18.8,
+   "engine_v1_ms": 0.764,
+   "engine_v2_ms": 4.822,
+   "projection_v1_bytes": 11846,
+   "projection_v2_bytes": 29764,
+   "dataframe_bytes": 17486177,
+   "reduction_v2": 587
   },
   {
    "rows": 100000,
-   "profile_v1_s": 2.33,
-   "profile_v2_s": 4.172,
-   "engine_v1_ms": 0.405,
-   "engine_v2_ms": 2.25,
-   "projection_v1_bytes": 10555,
-   "projection_v2_bytes": 21004,
-   "dataframe_bytes": 149348741,
-   "reduction_v2": 7110
+   "profile_v1_s": 5.006,
+   "profile_v2_s": 5.401,
+   "profile_v2_pandas_s": 5.156,
+   "profile_v2_file_s": 5.692,
+   "file_python_peak_mb": 186.0,
+   "engine_v1_ms": 0.872,
+   "engine_v2_ms": 4.933,
+   "projection_v1_bytes": 11863,
+   "projection_v2_bytes": 29794,
+   "dataframe_bytes": 174865847,
+   "reduction_v2": 5869
   },
   {
    "rows": 500000,
-   "profile_v1_s": 11.648,
-   "profile_v2_s": 10.425,
-   "engine_v1_ms": 0.382,
-   "engine_v2_ms": 2.172,
-   "projection_v1_bytes": 10539,
-   "projection_v2_bytes": 20992,
-   "dataframe_bytes": 746753101,
-   "reduction_v2": 35573
+   "profile_v1_s": 29.658,
+   "profile_v2_s": 13.94,
+   "profile_v2_pandas_s": 15.27,
+   "profile_v2_file_s": 15.532,
+   "file_python_peak_mb": 370.6,
+   "engine_v1_ms": 0.798,
+   "engine_v2_ms": 5.245,
+   "projection_v1_bytes": 11867,
+   "projection_v2_bytes": 29851,
+   "dataframe_bytes": 874324761,
+   "reduction_v2": 29290
   },
   {
    "rows": 1000000,
-   "profile_v1_s": 23.534,
-   "profile_v2_s": 14.735,
-   "engine_v1_ms": 0.392,
-   "engine_v2_ms": 2.167,
-   "projection_v1_bytes": 10568,
-   "projection_v2_bytes": 21023,
-   "dataframe_bytes": 1493515803,
-   "reduction_v2": 71042
+   "profile_v1_s": 54.261,
+   "profile_v2_s": 20.166,
+   "profile_v2_pandas_s": 25.305,
+   "profile_v2_file_s": 24.447,
+   "file_python_peak_mb": 370.6,
+   "engine_v1_ms": 0.807,
+   "engine_v2_ms": 4.898,
+   "projection_v1_bytes": 11882,
+   "projection_v2_bytes": 29874,
+   "dataframe_bytes": 1748655391,
+   "reduction_v2": 58534
   }
  ],
  "determinism_distinct_reports": 1,
  "rename_sensitivity": {
   "General Transaction": {
-   "v1_drop": 17.0,
-   "v2_drop": 18.1
+   "v1_drop": 12.0,
+   "v2_drop": 23.2
   },
   "GDPR": {
    "v1_drop": 28.6,
@@ -731,37 +802,45 @@
   },
   "AML / FATF": {
    "v1_drop": 100.0,
-   "v2_drop": 85.2
+   "v2_drop": 76.5
   },
   "PCI DSS": {
    "v1_drop": 28.0,
    "v2_drop": 20.5
   },
   "Basel II / III": {
-   "v1_drop": 11.5,
-   "v2_drop": 8.8
+   "v1_drop": -7.7,
+   "v2_drop": 24.8
   }
  },
+ "engine_parity": {
+  "D1 governed": 0,
+  "D2 defective": 0,
+  "D3 card leak": 0,
+  "D4 opaque": 0,
+  "D5 spoofed": 0
+ },
+ "rule_count": 66,
  "corpus": {
   "D1 governed": {
    "rows": 50000,
-   "cols": 26
+   "cols": 29
   },
   "D2 defective": {
    "rows": 50000,
-   "cols": 25
+   "cols": 28
   },
   "D3 card leak": {
    "rows": 20000,
-   "cols": 29
+   "cols": 32
   },
   "D4 opaque": {
    "rows": 50000,
-   "cols": 26
+   "cols": 29
   },
   "D5 spoofed": {
    "rows": 20000,
-   "cols": 29
+   "cols": 32
   }
  }
 }

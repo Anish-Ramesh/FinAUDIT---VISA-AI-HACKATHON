@@ -53,6 +53,12 @@ def calculate_scores(rule_results: dict) -> dict:
 
     dimension_scores = {k: pct(v["g"], v["w"]) for k, v in dims.items() if v["w"]}
     overall = pct(graded, ass_w)
+    blockers = [k for k, r in rule_results.items()
+                if r.get("assessable", True) and not r.get("passed") and r.get("severity") == "blocker"]
+    sev = {}
+    for r in rule_results.values():
+        if r.get("assessable", True) and not r.get("passed"):
+            sev[r.get("severity", "major")] = sev.get(r.get("severity", "major"), 0) + 1
     return {
         "overall_score": overall if overall is not None else 0.0,
         "health_score": overall if overall is not None else 0.0,
@@ -66,15 +72,23 @@ def calculate_scores(rule_results: dict) -> dict:
         "dimension_binary_scores": {k: pct(v["p"], v["w"]) for k, v in dims.items() if v["w"]},
         "dimension_details": {k: {"weight": v["w"], "rules": v["rules"], "not_assessable": v["na"]}
                               for k, v in dims.items()},
-        "scoring_model": "graded-assessable-v2",
+        "blockers": blockers,
+        "failed_by_severity": sev,
+        "scoring_model": "graded-assessable-v2.1",
         "rule_results": rule_results,
     }
 
 
-def opinion_for(score: float) -> str:
-    """Single source of truth for the audit opinion (used by API, chat and PDF)."""
+def opinion_for(score: float, blockers: list | None = None) -> str:
+    """Single source of truth for the audit opinion (used by API, chat, CLI and PDF).
+
+    A failed blocker (a prohibition such as stored CVV or raw PAN) forces an
+    Adverse opinion whatever the numeric score: partial credit never offsets it.
+    """
     if score is None:
         return "Disclaimer"
+    if blockers:
+        return "Adverse"
     if score >= 90:
         return "Unqualified"
     if score >= 70:

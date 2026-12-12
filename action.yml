@@ -1,0 +1,49 @@
+name: "FinAUDIT compliance gate"
+description: "Profile a dataset (metadata only) and fail the job if it falls below a compliance threshold or has a blocker finding."
+branding:
+  icon: shield
+  color: blue
+inputs:
+  source:
+    description: "File/glob, s3://, gs://, https://, postgresql://... (see finaudit audit --help)"
+    required: true
+  standard:
+    description: "general|gdpr|visa|aml|pci|basel|all (comma-separated)"
+    default: "all"
+  fail-under:
+    description: "Minimum graded score for every selected standard"
+    default: "80"
+  table:
+    description: "Table for database sources"
+    default: ""
+  args:
+    description: "Extra arguments, e.g. --strict-pushdown --allow-blockers"
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+    - name: Install FinAUDIT CLI
+      shell: bash
+      run: pip install "${{ github.action_path }}/backend"
+    - name: Run compliance gate
+      shell: bash
+      run: |
+        TABLE_ARG=""
+        if [ -n "${{ inputs.table }}" ]; then TABLE_ARG="--table ${{ inputs.table }}"; fi
+        finaudit audit "${{ inputs.source }}" $TABLE_ARG --standard "${{ inputs.standard }}" \
+          --fail-under "${{ inputs.fail-under }}" --json finaudit-report.json --sql-fix finaudit-fix.sql \
+          --expectations finaudit-expectations.json --dbt finaudit-dbt.yml -v ${{ inputs.args }}
+    - name: Upload FinAUDIT artifacts
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: finaudit-report
+        path: |
+          finaudit-report.json
+          finaudit-fix.sql
+          finaudit-expectations.json
+          finaudit-dbt.yml
+        if-no-files-found: ignore
