@@ -16,7 +16,13 @@ const HistoryPage = ({ onOpen }) => {
 
   useEffect(() => {
     const t = setTimeout(() => {
-      api.historyRuns(f).then(setData).catch(e => setError(e.message));
+      api.historyRuns(f).then(d => {
+        setData(d);
+        // Warm every listed audit in the background (4 at a time) so Open is instant.
+        const ids = (d.runs || []).filter(r => r.reopenable).map(r => r.id);
+        const worker = async () => { while (ids.length) await api.historyRun(ids.shift()).catch(() => null); };
+        Promise.all([worker(), worker(), worker(), worker()]);
+      }).catch(e => setError(e.message));
     }, 200);
     return () => clearTimeout(t);
   }, [f]);
@@ -25,8 +31,8 @@ const HistoryPage = ({ onOpen }) => {
     setBusy(row.id);
     setError(null);
     try {
-      const hit = await api.historyRun(row.id);
-      onOpen(await api.reopen(hit));
+      const { report, siblings } = await api.historyBundle(row.id);
+      onOpen(report, siblings);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -108,7 +114,7 @@ const HistoryPage = ({ onOpen }) => {
             </thead>
             <tbody>
               {runs.map(r => (
-                <tr key={r.id}>
+                <tr key={r.id} onMouseEnter={() => r.reopenable && api.historyRun(r.id).catch(() => null)}>
                   <td className="faint" style={{ whiteSpace: 'nowrap' }}>{timeAgo(r.created_at)}</td>
                   <td style={{ fontWeight: 600 }} className="truncate">{r.filename}</td>
                   <td>{r.standard}</td>
@@ -119,7 +125,7 @@ const HistoryPage = ({ onOpen }) => {
                   <td className="mono faint">{r.fingerprint.slice(0, 10)}…</td>
                   <td className="r" style={{ whiteSpace: 'nowrap' }}>
                     <button className="btn btn-sm" disabled={!r.reopenable || busy === r.id} onClick={() => open(r)}
-                      title={r.reopenable ? 'Re-score from the signed profile' : 'Recorded before reopening was supported'}>
+                      title={r.reopenable ? 'Open the stored signed report' : 'Recorded before reopening was supported'}>
                       {busy === r.id ? <span className="spinner" /> : <Icon name="eye" size={13} />} Open</button>
                     <a className="btn btn-sm btn-ghost" href={`#verify=${r.fingerprint}`}><Icon name="shield" size={13} /> Verify</a>
                   </td>

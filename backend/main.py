@@ -4,6 +4,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -17,6 +18,7 @@ app = FastAPI(
 
 # Same-origin in production; set FINAUDIT_CORS_ORIGINS for split deployments.
 _origins = [o.strip() for o in os.environ.get("FINAUDIT_CORS_ORIGINS", "*").split(",") if o.strip()]
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_origins,

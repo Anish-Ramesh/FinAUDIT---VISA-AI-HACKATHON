@@ -31,6 +31,7 @@ const get = (path, { fresh = false } = {}) => {
   return promise;
 };
 export const clearApiCache = () => memo.clear();
+const runCache = new Map();
 const post = (path, body) => request(path, json(body)).then(r => r.json());
 
 export const api = {
@@ -59,7 +60,23 @@ export const api = {
     Object.entries(f).forEach(([k, v]) => { if (v !== '' && v !== null && v !== undefined && v !== false) qs.set(k, v); });
     return get(`/history/runs?${qs}`, { fresh: true });
   },
-  historyRun: (id) => get(`/history/run/${id}`),
+  // Stored audits never change: keep them for the session so History opens instantly.
+  historyRun: (id) => {
+    if (!runCache.has(id)) {
+      const p = request(`/history/run/${id}`).then(r => r.json());
+      runCache.set(id, p);
+      p.catch(() => runCache.delete(id));
+    }
+    return runCache.get(id);
+  },
+  // The stored report plus the same profile's reports under the other standards.
+  historyBundle: async (id) => {
+    const hit = await api.historyRun(id);
+    if (!hit.report) return { report: await api.reopen(hit), siblings: {} };
+    const sib = await Promise.all(Object.entries(hit.siblings || {})
+      .map(([std, sid]) => api.historyRun(sid).then(s => [std, s.report]).catch(() => [std, null])));
+    return { report: hit.report, siblings: Object.fromEntries(sib.filter(([, r]) => r)) };
+  },
   suggestMappings: (report) => post('/mapping/suggest', {
     metadata: report.metadata, provenance: report.provenance, column_map: report.column_map,
   }),

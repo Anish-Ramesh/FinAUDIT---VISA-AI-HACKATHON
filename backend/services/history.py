@@ -11,6 +11,7 @@ import json
 import os
 import sqlite3
 import threading
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -30,7 +31,7 @@ def _conn():
     con.execute("CREATE INDEX IF NOT EXISTS runs_key ON runs(dataset_key, id)")
     have = {r[1] for r in con.execute("PRAGMA table_info(runs)").fetchall()}
     for col, typ in (("filename", "TEXT"), ("n_rows", "INTEGER"), ("n_cols", "INTEGER"), ("metadata", "TEXT"),
-                     ("provenance", "TEXT"), ("aliases", "TEXT")):
+                     ("provenance", "TEXT"), ("aliases", "TEXT"), ("report", "BLOB")):
         if col not in have:  # migrate older databases in place
             con.execute(f"ALTER TABLE runs ADD COLUMN {col} {typ}")
     return con
@@ -50,8 +51,16 @@ def schema_hash(metadata: dict) -> str:
     return hashlib.sha256(json.dumps(sig).encode()).hexdigest()
 
 
+def _pack(report: dict | None):
+    return zlib.compress(json.dumps(report, separators=(",", ":")).encode(), 6) if report else None
+
+
+def _unpack(blob) -> dict | None:
+    return json.loads(zlib.decompress(blob)) if blob else None
+
+
 def record(key: str, provenance: dict, standard: str, scores: dict, opinion: str, metadata: dict,
-           filename: str | None = None, aliases: dict | None = None) -> None:
+           filename: str | None = None, aliases: dict | None = None, report: dict | None = None) -> None:
     """Store one audit. ``metadata`` is the projection (statistics, no values); with the signed
     provenance it lets the History page reopen the audit through the signed re-evaluate path."""
     try:
@@ -59,13 +68,13 @@ def record(key: str, provenance: dict, standard: str, scores: dict, opinion: str
             con.execute(
                 "INSERT INTO runs (dataset_key, fingerprint, created_at, standard, score, binary_score, coverage, "
                 "opinion, blockers, dims, schema_hash, snapshot, filename, n_rows, n_cols, metadata, provenance, "
-                "aliases) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "aliases, report) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (key, provenance["fingerprint"], datetime.now(timezone.utc).isoformat(), standard,
                  scores.get("health_score"), scores.get("binary_score"), scores.get("coverage"), opinion,
                  len(scores.get("blockers") or []), json.dumps(scores.get("dimension_scores", {})),
                  schema_hash(metadata), json.dumps(snapshot(metadata)), filename or key,
                  metadata.get("total_rows"), metadata.get("total_columns"), json.dumps(metadata),
-                 json.dumps(provenance), json.dumps(aliases) if aliases else None))
+                 json.dumps(provenance), json.dumps(aliases) if aliases else None, _pack(report)))
     except sqlite3.Error as e:
         print(f"⚠️  [History] not recorded: {e}")
 
@@ -151,20 +160,36 @@ def search(q: str | None = None, standard: str | None = None, opinion: str | Non
 
 
 def run(run_id: int) -> dict | None:
+    """One audit for the History page: the stored signed report (opens instantly) and the ids of the
+    same profile's latest audits under the other standards (so switching standard is instant too)."""
     try:
         with _lock, _conn() as con:
             r = con.execute("SELECT coalesce(filename, dataset_key), dataset_key, standard, metadata, provenance, "
-                            "aliases FROM runs WHERE id = ?", (run_id,)).fetchone()
+                            "aliases, report FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if not r or not r[3]:
+                return None
+            others = con.execute("SELECT id, standard, provenance, aliases FROM runs WHERE dataset_key = ? "
+                                 "AND report IS NOT NULL ORDER BY id DESC", (r[1],)).fetchall()
     except sqlite3.Error:
         return None
-    if not r or not r[3]:
-        return None
+    prov = json.loads(r[4])
+    mhash = (prov.get("record") or {}).get("metadata_hash")
+    siblings = {}
+    for oid, std, oprov, oal in others:
+        if std == r[2] or std in siblings or oal != r[5]:
+            continue
+        if (json.loads(oprov).get("record") or {}).get("metadata_hash") == mhash:
+            siblings[std] = oid
+    report = _unpack(r[6])
+    if report:
+        report["provenance"] = prov   # the provenance this instance signed (see load_seed)
     return {"filename": r[0], "dataset_key": r[1], "standard": r[2], "metadata": json.loads(r[3]),
-            "provenance": json.loads(r[4]), "aliases": json.loads(r[5]) if r[5] else None}
+            "provenance": prov, "aliases": json.loads(r[5]) if r[5] else None,
+            "report": report, "siblings": siblings}
 
 
 _COLS = ("dataset_key, fingerprint, created_at, standard, score, binary_score, coverage, opinion, blockers, dims, "
-         "schema_hash, snapshot, filename, n_rows, n_cols, metadata, provenance, aliases")
+         "schema_hash, snapshot, filename, n_rows, n_cols, metadata, provenance, aliases, report")
 
 
 def load_seed(seed_path: Path, resign) -> int:
@@ -183,7 +208,9 @@ def load_seed(seed_path: Path, resign) -> int:
             return 0
     src = sqlite3.connect(seed_path)
     try:
-        rows = src.execute(f"SELECT {_COLS} FROM runs ORDER BY id").fetchall()
+        have = {c[1] for c in src.execute("PRAGMA table_info(runs)").fetchall()}
+        cols = _COLS if "report" in have else _COLS.replace(", report", ", NULL")
+        rows = src.execute(f"SELECT {cols} FROM runs ORDER BY id").fetchall()
     finally:
         src.close()
     out = []
@@ -193,5 +220,5 @@ def load_seed(seed_path: Path, resign) -> int:
             continue  # record does not hash to its fingerprint: skip rather than import a mismatch
         out.append(row[:16] + (json.dumps(prov),) + row[17:])
     with _lock, _conn() as con:
-        con.executemany(f"INSERT INTO runs ({_COLS}) VALUES ({','.join('?' * 18)})", out)
+        con.executemany(f"INSERT INTO runs ({_COLS}) VALUES ({','.join('?' * 19)})", out)
     return len(out)

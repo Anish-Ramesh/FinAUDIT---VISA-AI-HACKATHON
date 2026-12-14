@@ -93,7 +93,8 @@ async def _evaluate(filename, metadata, standard, *, baseline=None, aliases=None
     attested = provenance_service.build_record(filename, standard, scores, metadata, analysis, report_extras(report))
     report["provenance"] = provenance_service.sign_record(attested)
     if record:
-        history.record(key, report["provenance"], standard, scores, report["opinion"], metadata, filename, aliases)
+        history.record(key, report["provenance"], standard, scores, report["opinion"], metadata, filename, aliases,
+                       report=report)
     return report
 
 

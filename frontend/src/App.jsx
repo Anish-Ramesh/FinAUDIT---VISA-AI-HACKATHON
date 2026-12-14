@@ -45,9 +45,9 @@ function App() {
   }, []);
 
   // Pre-compute every other standard for this profile in the background (not recorded as audits).
-  const prefetch = useCallback(async (base, { wait = false, onProgress } = {}) => {
+  const prefetch = useCallback(async (base, { wait = false, onProgress, have = {} } = {}) => {
     const key = bundleKey(base);
-    const todo = STANDARDS.filter(s => s !== base.standard && !inflight.current.has(`${key}|${s}`));
+    const todo = STANDARDS.filter(s => s !== base.standard && !have[s] && !inflight.current.has(`${key}|${s}`));
     todo.forEach(s => inflight.current.add(`${key}|${s}`));
     setBundle(b => (b.key === key ? { ...b, pending: [...new Set([...b.pending, ...todo])] } : b));
     let done = 0;
@@ -60,18 +60,21 @@ function App() {
     if (wait) await Promise.all(jobs);
   }, []);
 
-  const accept = useCallback((r, { prefetchOthers = true } = {}) => {
+  const accept = useCallback((r, { prefetchOthers = true, siblings = {} } = {}) => {
     const key = bundleKey(r);
+    // Stored siblings: same signed profile and mapping (each may carry its own drift baseline).
+    const profile = (x) => `${x.provenance?.record?.metadata_hash}|${JSON.stringify(x.aliases || null)}`;
+    const known = Object.fromEntries(Object.entries(siblings).filter(([, s]) => profile(s) === profile(r)));
     setReport(r);
-    setBundle(b => (b.key === key ? { ...b, reports: { ...b.reports, [r.standard]: r } }
-      : { key, reports: { [r.standard]: r }, pending: [] }));
+    setBundle(b => (b.key === key ? { ...b, reports: { ...b.reports, ...known, [r.standard]: r } }
+      : { key, reports: { ...known, [r.standard]: r }, pending: [] }));
     setHistory(saveToHistory(r));
-    if (prefetchOthers) prefetch(r);
+    if (prefetchOthers) prefetch(r, { have: known });
   }, [prefetch]);
 
-  const openReport = (r, { tab = 'overview', all = false } = {}) => {
+  const openReport = (r, { tab = 'overview', all = false, siblings } = {}) => {
     setLandingTab(tab);
-    accept(r, { prefetchOthers: !all });
+    accept(r, { prefetchOthers: !all, siblings });
     go('live');
   };
 
@@ -88,7 +91,7 @@ function App() {
     <Layout page={page} report={report} isDark={isDark} onNavigate={go}
       onToggleTheme={() => setTheme(isDark ? 'light' : 'dark')}>
       {page === 'verify' && <VerifyPage fingerprint={route.fp} onBack={() => go(report ? 'live' : 'new')} />}
-      {page === 'history' && <HistoryPage onOpen={(r) => openReport(r)} />}
+      {page === 'history' && <HistoryPage onOpen={(r, siblings) => openReport(r, { siblings })} />}
       {page === 'new' && (
         <Upload history={history} onClearHistory={() => setHistory(clearHistory())}
           onComplete={(r) => openReport(r)}

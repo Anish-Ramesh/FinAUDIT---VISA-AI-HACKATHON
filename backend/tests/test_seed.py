@@ -27,6 +27,10 @@ def test_seed_loads_into_fresh_instance_with_a_different_key(monkeypatch):
     assert len(runs) == 12
     entry = c.get(f"/api/history/run/{runs[0]['id']}").json()
     assert provenance_service.verify(entry["provenance"])["valid"]
+    # stored report opens without re-running; it carries this instance's signature
+    assert entry["report"]["provenance"]["signature"] == entry["provenance"]["signature"]
+    assert provenance_service.verify(entry["provenance"], entry["report"])["valid"]
+    assert len(entry["siblings"]) == 5 and entry["standard"] not in entry["siblings"]
     r = c.post("/api/analyze/re-evaluate", json={**{k: entry[k] for k in ("metadata", "standard", "filename",
                "dataset_key", "provenance", "aliases")}, "record": False})
     assert r.status_code == 200, r.text
