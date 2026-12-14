@@ -329,3 +329,18 @@ def test_history_page_filters_reopen_and_prefetch_not_recorded():
     again = c.post("/api/analyze/re-evaluate", json={"metadata": hit["metadata"], "standard": hit["standard"],
                                                      "filename": hit["filename"], "provenance": hit["provenance"]})
     assert again.status_code == 200
+
+
+def test_verify_sample_genuine_passes_tampered_fails():
+    from fastapi.testclient import TestClient
+    from main import app
+    from services.provenance import provenance_service
+    c = TestClient(app)
+    s = c.get("/api/verify/sample").json()
+    g, t = s["genuine"], s["tampered"]
+    assert provenance_service.verify(g["provenance"], g)["valid"] is True
+    assert provenance_service.verify(t["provenance"], t)["valid"] is False
+    assert c.get(f"/api/ledger/{g['provenance']['fingerprint']}").json()["found"] is True
+    before = len(c.get("/api/history/runs").json()["runs"])
+    c.get("/api/verify/sample")
+    assert len(c.get("/api/history/runs").json()["runs"]) == before  # cached, not recorded

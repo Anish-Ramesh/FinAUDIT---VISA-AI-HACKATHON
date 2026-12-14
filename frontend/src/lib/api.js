@@ -70,6 +70,7 @@ export const api = {
     context: { standard: report.standard, scores: report.scores, metadata: report.metadata, analysis: report.analysis },
   }),
   verify: (provenance, report) => post('/verify', { provenance, report }),
+  verifySample: () => get('/verify/sample'),
   ledger: (limit = 20) => get(`/ledger?limit=${limit}`, { fresh: true }),
   ledgerEntry: (fp) => get(`/ledger/${encodeURIComponent(fp)}`),
   publicKey: () => get('/attestation/public-key'),

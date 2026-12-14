@@ -338,6 +338,41 @@ def reference_lei(lei: str):
 @router.get("/sample-dataset")
 def sample_dataset(kind: str = "governed", rows: int = 500):
     """Synthetic demo data (no real persons)."""
+    df = _sample_frame(kind, rows)
+    buf = io.StringIO()
+    df.to_csv(buf, index=False)
+    buf.seek(0)
+    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
+                             headers={"Content-Disposition": f'attachment; filename="finaudit_sample_{kind}.csv"'})
+
+
+_VERIFY_SAMPLE: dict = {}
+
+
+@router.get("/verify/sample")
+async def verify_sample():
+    """A genuine signed report (Dataset 1) and a tampered copy of it, for the verification demo.
+
+    Generated once per process, signed with this instance's key and appended to its
+    ledger, so the ledger lookup finds it. Not recorded in audit history.
+    """
+    if "genuine" not in _VERIFY_SAMPLE:
+        import copy
+        df = _sample_frame("governed", 800)
+        metadata = profile_dataset(df, privacy_mode="standard")
+        del df
+        genuine = await _evaluate("dataset1_clean_payments.csv", metadata, resolve_standard("PCI DSS"),
+                                  auto_baseline=False, market=False, record=False)
+        tampered = copy.deepcopy(genuine)
+        tampered["filename"] = "dataset1_clean_payments_EDITED.csv"
+        for target in (tampered["scores"], tampered["provenance"]["record"]):
+            target["health_score"] = 99.5      # someone "improves" the score after signing
+        tampered["opinion"] = "Unqualified"
+        _VERIFY_SAMPLE.update(genuine=genuine, tampered=tampered)
+    return _VERIFY_SAMPLE
+
+
+def _sample_frame(kind: str, rows: int) -> pd.DataFrame:
     from benchmarks.datasets import fake_leis, fake_pans
     rows = max(40, min(rows, 5000))
     rng = np.random.default_rng(7)
@@ -388,8 +423,4 @@ def sample_dataset(kind: str = "governed", rows: int = 500):
                                          f"{rng.integers(1000, 9999)}" for _ in range(rows // 8 + 1)]
         df.loc[rows // 3: rows // 3 + 3, "notes"] = f"Card on file {pans[0]} per phone call"
         df.loc[: rows // 6, "counterparty_lei"] = "5493001KJTIIGC8Y1R99"
-    buf = io.StringIO()
-    df.to_csv(buf, index=False)
-    buf.seek(0)
-    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
-                             headers={"Content-Disposition": f'attachment; filename="finaudit_sample_{kind}.csv"'})
+    return df

@@ -161,3 +161,37 @@ def run(run_id: int) -> dict | None:
         return None
     return {"filename": r[0], "dataset_key": r[1], "standard": r[2], "metadata": json.loads(r[3]),
             "provenance": json.loads(r[4]), "aliases": json.loads(r[5]) if r[5] else None}
+
+
+_COLS = ("dataset_key, fingerprint, created_at, standard, score, binary_score, coverage, opinion, blockers, dims, "
+         "schema_hash, snapshot, filename, n_rows, n_cols, metadata, provenance, aliases")
+
+
+def load_seed(seed_path: Path, resign) -> int:
+    """Import committed demo audits into an EMPTY history (hosted demos whose disk is wiped on restart).
+
+    Rows keep their original timestamps, scores and metadata. Each attested record is re-signed with
+    this instance's key via ``resign(record) -> provenance`` (the fingerprint is the hash of the record,
+    so it is unchanged), which makes History "Open" and the ledger lookup work on any deployment
+    without ever sharing a private key.
+    """
+    seed_path = Path(seed_path)
+    if not seed_path.exists():
+        return 0
+    with _lock, _conn() as con:
+        if con.execute("SELECT count(*) FROM runs").fetchone()[0]:
+            return 0
+    src = sqlite3.connect(seed_path)
+    try:
+        rows = src.execute(f"SELECT {_COLS} FROM runs ORDER BY id").fetchall()
+    finally:
+        src.close()
+    out = []
+    for row in rows:
+        prov = resign(json.loads(row[16])["record"])
+        if prov["fingerprint"] != row[1]:
+            continue  # record does not hash to its fingerprint: skip rather than import a mismatch
+        out.append(row[:16] + (json.dumps(prov),) + row[17:])
+    with _lock, _conn() as con:
+        con.executemany(f"INSERT INTO runs ({_COLS}) VALUES ({','.join('?' * 18)})", out)
+    return len(out)

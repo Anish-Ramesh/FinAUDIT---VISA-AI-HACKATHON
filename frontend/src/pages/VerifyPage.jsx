@@ -35,12 +35,11 @@ const VerifyPage = ({ fingerprint, onBack }) => {
     if (fingerprint) api.ledgerEntry(fingerprint).then(setLookup).catch(e => setError(e.message));
   }, [fingerprint]);
 
-  const onFile = async (e) => {
-    const f = e.target.files[0];
-    if (!f) return;
-    setError(null);
+  const [loading, setLoading] = useState(null);
+
+  const check = async (obj) => {
+    setError(null); setBrowser(null); setServer(null); setLookup(null);
     try {
-      const obj = JSON.parse(await f.text());
       if (!obj.provenance) throw new Error('This file has no provenance block');
       setSummary({ filename: obj.filename, standard: obj.standard, score: obj.scores?.health_score, opinion: obj.opinion });
       setFp(obj.provenance.fingerprint);
@@ -51,6 +50,25 @@ const VerifyPage = ({ fingerprint, onBack }) => {
     } catch (err) {
       setError(err.message);
     }
+  };
+
+  const onFile = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try { await check(JSON.parse(await f.text())); } catch (err) { setError(err.message); }
+  };
+
+  const loadSample = async (which) => {
+    setLoading(which);
+    try { await check((await api.verifySample())[which]); } catch (err) { setError(err.message); }
+    setLoading(null);
+  };
+
+  const downloadSample = async () => {
+    const obj = (await api.verifySample()).genuine;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
+    const link = Object.assign(document.createElement('a'), { href: url, download: 'finaudit_sample_signed_report.json' });
+    link.click(); URL.revokeObjectURL(url);
   };
 
   return (
@@ -75,6 +93,22 @@ const VerifyPage = ({ fingerprint, onBack }) => {
             <div className="drop-icon"><Icon name="file" size={22} /></div>
             <div style={{ fontWeight: 700 }}>Drop the signed JSON exported from FinAUDIT</div>
           </label>
+          <div className="faint" style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: '.06em', textTransform: 'uppercase' }}>
+            No report handy? Try a sample
+          </div>
+          <div className="grid g-2" style={{ gap: 10 }}>
+            <button className="btn sample-card" disabled={!!loading} onClick={() => loadSample('genuine')}>
+              <b>{loading === 'genuine' ? 'Loading…' : 'Sample A — Genuine report'}</b>
+              <span>Dataset 1 audited under PCI DSS and signed. Expected: every check valid.</span>
+            </button>
+            <button className="btn sample-card" disabled={!!loading} onClick={() => loadSample('tampered')}>
+              <b>{loading === 'tampered' ? 'Loading…' : 'Sample B — Tampered report'}</b>
+              <span>Same report with the score edited to 99.5 after signing. Expected: NOT valid.</span>
+            </button>
+          </div>
+          <button className="btn btn-ghost" style={{ alignSelf: 'flex-start', fontSize: 12.5 }} onClick={downloadSample}>
+            <Icon name="download" /> Download sample signed JSON
+          </button>
           {summary && (
             <div className="row-wrap" style={{ fontSize: 13 }}>
               <span className="chip chip-outline">{summary.filename}</span>
