@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import Icon from '../components/Icon';
+import { createPortal } from 'react-dom';
 import ChatAssistant from '../components/ChatAssistant';
 import Overview from '../components/tabs/Overview';
 import Matrix from '../components/tabs/Matrix';
@@ -121,7 +122,7 @@ const Dashboard = ({ report, onReport, history, initialTab = 'overview', cached 
       )}
 
       {!chatOpen && (
-        <button className="fab" onClick={() => setChatOpen(true)}><Icon name="chat" /> Ask the auditor</button>
+        createPortal(<button className="fab" onClick={() => setChatOpen(true)}><Icon name="chat" /> Ask the auditor</button>, document.body)
       )}
       {chatOpen && <ChatAssistant report={report} onClose={() => setChatOpen(false)} />}
     </div>

@@ -303,7 +303,8 @@ button { font: inherit; }
   border: 0; background: var(--brand); color: #fff; font-weight: 700; display: inline-flex; align-items: center; gap: 8px;
   box-shadow: var(--shadow-3); cursor: pointer;
 }
-.msg { max-width: 88%; padding: 10px 14px; border-radius: 14px; font-size: 13.5px; line-height: 1.55; }
+.chat-list { min-height: 0; overscroll-behavior: contain; }
+.msg { max-width: 88%; flex-shrink: 0; padding: 10px 14px; border-radius: 14px; font-size: 13.5px; line-height: 1.55; }
 .msg p { margin: 0 0 6px; } .msg p:last-child { margin: 0; }
 .msg ul, .msg ol { margin: 4px 0; padding-left: 18px; }
 .msg table { border-collapse: collapse; font-size: 12px; margin: 6px 0; }

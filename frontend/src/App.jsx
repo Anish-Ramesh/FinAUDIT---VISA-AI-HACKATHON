@@ -22,9 +22,15 @@ const go = (page) => { window.location.hash = page === 'new' ? '' : `/${page}`; 
 const bundleKey = (r) => [r.provenance?.record?.metadata_hash, JSON.stringify(r.aliases || null),
   r.baseline?.fingerprint || ''].join('|');
 
+const LIVE_KEY = 'finaudit.live.v1';
+const loadLive = () => { try { return JSON.parse(sessionStorage.getItem(LIVE_KEY)) || null; } catch { return null; } };
+
 function App() {
-  const [report, setReport] = useState(null);
-  const [bundle, setBundle] = useState({ key: null, reports: {}, pending: [] });
+  const [report, setReport] = useState(() => loadLive()?.report || null);
+  const [bundle, setBundle] = useState(() => {
+    const l = loadLive();
+    return l ? { key: l.key, reports: l.reports || {}, pending: [] } : { key: null, reports: {}, pending: [] };
+  });
   const [history, setHistory] = useState(loadHistory);
   const [theme, setTheme] = useState(loadTheme);
   const [route, setRoute] = useState(readRoute);
@@ -37,6 +43,13 @@ function App() {
     else root.setAttribute('data-theme', theme);
     saveTheme(theme);
   }, [theme]);
+
+  // Persist the live run for this tab so a refresh keeps the dashboard (and every computed standard).
+  useEffect(() => {
+    if (!report) return;
+    const save = (reports) => sessionStorage.setItem(LIVE_KEY, JSON.stringify({ report, key: bundle.key, reports }));
+    try { save(bundle.reports); } catch { try { save({ [report.standard]: report }); } catch { /* storage full */ } }
+  }, [report, bundle.key, bundle.reports]);
 
   useEffect(() => {
     const onHash = () => setRoute(readRoute());

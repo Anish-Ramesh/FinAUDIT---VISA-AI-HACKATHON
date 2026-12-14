@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import Icon from './Icon';
 import { api } from '../lib/api';
@@ -17,9 +18,19 @@ const ChatAssistant = ({ report, onClose }) => {
   ]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
-  const end = useRef(null);
+  const list = useRef(null);
 
-  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, busy]);
+  // Scroll only the message list (never the page) to the newest message.
+  useEffect(() => {
+    const el = list.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  }, [messages, busy]);
+  // Lock the page behind the drawer while it is open.
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, []);
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -43,7 +54,7 @@ const ChatAssistant = ({ report, onClose }) => {
     }
   };
 
-  return (
+  return createPortal(
     <>
       <div className="drawer-backdrop" onClick={onClose} />
       <aside className="drawer" role="dialog" aria-label="Auditor chat">
@@ -54,7 +65,7 @@ const ChatAssistant = ({ report, onClose }) => {
           </div>
           <button className="btn btn-ghost icon-btn" onClick={onClose} aria-label="Close chat"><Icon name="x" /></button>
         </div>
-        <div className="stack scroll-y" style={{ flex: 1, padding: 16, gap: 10 }}>
+        <div ref={list} className="stack scroll-y chat-list" style={{ flex: 1, padding: 16, gap: 10 }}>
           {messages.map((m, i) => (
             <div key={i} className={`msg ${m.role === 'user' ? 'msg-user' : 'msg-bot'}`}>
               <ReactMarkdown>{m.text}</ReactMarkdown>
@@ -66,7 +77,6 @@ const ChatAssistant = ({ report, onClose }) => {
               {SUGGESTIONS.map(s => <button key={s} className="btn btn-sm" style={{ justifyContent: 'flex-start' }} onClick={() => send(s)}>{s}</button>)}
             </div>
           )}
-          <div ref={end} />
         </div>
         <form className="row" style={{ padding: 12, borderTop: '1px solid var(--border)', gap: 8 }} onSubmit={(e) => { e.preventDefault(); send(); }}>
           <input className="input" style={{ flex: 1, height: 40 }} placeholder="Ask about scores, rules or remediation…"
@@ -74,7 +84,8 @@ const ChatAssistant = ({ report, onClose }) => {
           <button className="btn btn-primary icon-btn" style={{ height: 40, width: 40 }} disabled={busy || !input.trim()} aria-label="Send"><Icon name="send" /></button>
         </form>
       </aside>
-    </>
+    </>,
+    document.body,
   );
 };
 
