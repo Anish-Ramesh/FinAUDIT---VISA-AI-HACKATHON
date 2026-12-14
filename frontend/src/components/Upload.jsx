@@ -16,19 +16,25 @@ const STEPS = [
 
 const FEATURES = [
   ['shield', 'Metadata-only', 'Records are reduced to statistics in memory and discarded. No value reaches the AI.'],
-  ['check', 'Deterministic verdicts', '66 rules across six standards compute every score. The model only explains, with cited clauses.'],
   ['eye', 'Value-level detectors', 'Luhn PANs, LEI check digits, PII inside notes, Benford anomalies: counted inside the boundary.'],
   ['spark', 'Executable fixes', 'Every audit ships a DuckDB fix script, a Great Expectations suite and dbt tests.'],
   ['lock', 'Signed and chained', 'Every report is RSA-PSS signed and appended to a hash-chained audit ledger.'],
 ];
 
-const Upload = ({ onComplete, history, onClearHistory }) => {
+const ALL = 'All standards';
+const SAMPLES = [
+  ['governed', 'Dataset 1 — Clean payments', 'A well-kept payments file: masked cards, valid codes, recent dates. Expected: passes.'],
+  ['risky', 'Dataset 2 — Risky payments', 'Stored card numbers and CVV, ID numbers in notes, wrong dates, duplicates. Expected: fails.'],
+];
+
+const Upload = ({ onComplete, onCompleteAll, history, onClearHistory }) => {
   const [file, setFile] = useState(null);
   const [standard, setStandard] = useState('General Transaction');
   const [privacy, setPrivacy] = useState('standard');
   const [refData, setRefData] = useState(true);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
+  const [allProgress, setAllProgress] = useState(null);
   const [error, setError] = useState(null);
   const [over, setOver] = useState(false);
   const timer = useRef(null);
@@ -42,13 +48,22 @@ const Upload = ({ onComplete, history, onClearHistory }) => {
     setStep(0);
     timer.current = setInterval(() => setStep(s => Math.min(s + 1, STEPS.length - 1)), 650);
     try {
-      const report = await api.analyze(f, standard, privacy, refData);
-      onComplete(report);
+      const all = standard === ALL;
+      const report = await api.analyze(f, all ? 'General Transaction' : standard, privacy, refData);
+      if (all) {
+        clearInterval(timer.current);
+        setStep(STEPS.length);
+        setAllProgress({ done: 1, total: STANDARDS.length });
+        await onCompleteAll(report, (done) => setAllProgress({ done: done + 1, total: STANDARDS.length }));
+      } else {
+        onComplete(report);
+      }
     } catch (e) {
       setError(e.message);
     } finally {
       clearInterval(timer.current);
       setBusy(false);
+      setAllProgress(null);
     }
   };
 
@@ -78,7 +93,6 @@ const Upload = ({ onComplete, history, onClearHistory }) => {
   return (
     <div className="stack fade-in" style={{ gap: 28 }}>
       <section style={{ maxWidth: 760 }}>
-        <div className="chip chip-brand" style={{ marginBottom: 14 }}><Icon name="spark" size={12} /> Phase 2 · value-level detectors · narrative verification</div>
         <h1 className="hero-title">Audit financial data for <em>six regulatory standards</em> without exposing a single record.</h1>
         <p className="muted" style={{ fontSize: 16, marginTop: 14, maxWidth: 640 }}>
           Upload a CSV, JSON, Excel or Parquet extract. FinAUDIT reduces it to a statistical profile, scores it with
@@ -114,9 +128,12 @@ const Upload = ({ onComplete, history, onClearHistory }) => {
             <div className="stack" style={{ gap: 6 }}>
               <span className="eyebrow">Compliance standard</span>
               <select className="select" value={standard} onChange={(e) => setStandard(e.target.value)} disabled={busy}>
+                <option value={ALL}>All standards (compare all six)</option>
                 {STANDARDS.map(s => <option key={s}>{s}</option>)}
               </select>
-              <span className="faint" style={{ fontSize: 12 }}>{STANDARD_INFO[standard]}</span>
+              <span className="faint" style={{ fontSize: 12 }}>
+                {standard === ALL ? 'Scores all six standards up front and opens the side-by-side matrix.' : STANDARD_INFO[standard]}
+              </span>
             </div>
             <div className="stack" style={{ gap: 6 }}>
               <span className="eyebrow">Privacy mode</span>
@@ -146,17 +163,24 @@ const Upload = ({ onComplete, history, onClearHistory }) => {
             {busy ? <><span className="spinner" style={{ borderTopColor: '#fff' }} /> Auditing…</> : <><Icon name="shield" /> Run compliance audit</>}
           </button>
 
-          <div className="row-wrap" style={{ marginTop: 14, justifyContent: 'center' }}>
-            <span className="faint" style={{ fontSize: 12.5 }}>No data handy? Try a synthetic sample:</span>
-            <button className="btn btn-sm" onClick={() => trySample('governed')} disabled={busy}>Clean ledger</button>
-            <button className="btn btn-sm" onClick={() => trySample('risky')} disabled={busy}>Risky card data</button>
+          <div className="stack" style={{ gap: 8, marginTop: 16 }}>
+            <span className="eyebrow">No data handy? Run a synthetic demo dataset (no real people)</span>
+            <div className="grid g-2" style={{ gap: 10 }}>
+              {SAMPLES.map(([kind, title, desc]) => (
+                <button key={kind} className="btn sample-card" onClick={() => trySample(kind)} disabled={busy}>
+                  <b>{title}</b><span>{desc}</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
         <div className="stack">
           {busy ? (
             <div className="card">
-              <div className="card-t" style={{ marginBottom: 14 }}>Audit in progress</div>
+              <div className="card-t" style={{ marginBottom: 14 }}>{allProgress ? 'Scoring every standard' : 'Audit in progress'}</div>
+              {allProgress && <div className="callout callout-info" style={{ marginBottom: 12 }}>
+                <span className="spinner" /> {allProgress.done} of {allProgress.total} standards ready…</div>}
               <div className="steps">
                 {STEPS.map((s, i) => (
                   <div key={s} className={`step ${i < step ? 'is-done' : i === step ? 'is-active' : ''}`}>

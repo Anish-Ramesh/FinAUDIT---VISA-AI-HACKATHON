@@ -306,3 +306,26 @@ def test_sql_script_only_says_nothing_to_fix_when_true(d1):
     eng = RulesEngine(m)
     sql = build_sql(eng.run_compliance("PCI DSS"), eng.column_map(), m)
     assert "DROP COLUMN" in sql and "No failing rule has an automatic SQL fix" not in sql
+
+
+def test_history_page_filters_reopen_and_prefetch_not_recorded():
+    from fastapi.testclient import TestClient
+    from main import app
+    c = TestClient(app)
+    csv = c.get("/api/sample-dataset?kind=risky&rows=200").content
+    res = c.post("/api/analyze", files={"file": ("hist_page.csv", csv, "text/csv")}).json()
+    before = c.get("/api/history/runs?q=hist_page").json()["summary"]["count"]
+    pre = c.post("/api/analyze/re-evaluate", json={"metadata": res["metadata"], "standard": "PCI DSS",
+                                                   "filename": "hist_page.csv", "provenance": res["provenance"],
+                                                   "record": False})
+    assert pre.status_code == 200
+    page = c.get("/api/history/runs?q=hist_page").json()
+    assert page["summary"]["count"] == before          # background pre-computation is not an audit
+    row = page["runs"][0]
+    assert row["filename"] == "hist_page.csv" and row["reopenable"] and row["rows"] == 200
+    assert c.get("/api/history/runs?q=hist_page&opinion=Unqualified").json()["summary"]["count"] == 0
+    assert c.get("/api/history/runs?q=hist_page&blockers=true").json()["summary"]["with_blockers"] >= 1
+    hit = c.get(f"/api/history/run/{row['id']}").json()
+    again = c.post("/api/analyze/re-evaluate", json={"metadata": hit["metadata"], "standard": hit["standard"],
+                                                     "filename": hit["filename"], "provenance": hit["provenance"]})
+    assert again.status_code == 200

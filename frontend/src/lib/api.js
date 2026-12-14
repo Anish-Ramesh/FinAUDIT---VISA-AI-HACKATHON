@@ -19,7 +19,18 @@ const json = (body) => ({
   body: JSON.stringify(body),
 });
 
-const get = (path) => request(path).then(r => r.json());
+// Short-lived memo for read-only GETs so switching tabs re-uses what was just fetched.
+const memo = new Map();
+const TTL_MS = 30000;
+const get = (path, { fresh = false } = {}) => {
+  const hit = memo.get(path);
+  if (!fresh && hit && Date.now() - hit.at < TTL_MS) return hit.promise;
+  const promise = request(path).then(r => r.json());
+  memo.set(path, { at: Date.now(), promise });
+  promise.catch(() => memo.delete(path));
+  return promise;
+};
+export const clearApiCache = () => memo.clear();
 const post = (path, body) => request(path, json(body)).then(r => r.json());
 
 export const api = {
@@ -37,22 +48,29 @@ export const api = {
     metadata: report.metadata, standard, filename: report.filename, dataset_key: report.dataset_key,
     provenance: report.provenance, aliases: extra.aliases ?? report.aliases ?? null,
     baseline_fingerprint: extra.baselineFingerprint ?? null,
+    record: extra.record ?? true, market_context: report.market_context ?? null,
   }),
   reopen: (entry) => post('/analyze/re-evaluate', {
     metadata: entry.metadata, standard: entry.standard, filename: entry.filename,
-    provenance: entry.provenance, aliases: entry.aliases ?? null,
+    dataset_key: entry.dataset_key, provenance: entry.provenance, aliases: entry.aliases ?? null, record: false,
   }),
+  historyRuns: (f = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(f).forEach(([k, v]) => { if (v !== '' && v !== null && v !== undefined && v !== false) qs.set(k, v); });
+    return get(`/history/runs?${qs}`, { fresh: true });
+  },
+  historyRun: (id) => get(`/history/run/${id}`),
   suggestMappings: (report) => post('/mapping/suggest', {
     metadata: report.metadata, provenance: report.provenance, column_map: report.column_map,
   }),
   drift: (baseline, current) => post('/drift', { baseline, current }),
-  history: (dataset) => get(`/history?dataset=${encodeURIComponent(dataset)}`),
+  history: (dataset) => get(`/history?dataset=${encodeURIComponent(dataset)}`, { fresh: true }),
   chat: (question, report, history) => post('/chat', {
     question, history, provenance: report.provenance,
     context: { standard: report.standard, scores: report.scores, metadata: report.metadata, analysis: report.analysis },
   }),
   verify: (provenance, report) => post('/verify', { provenance, report }),
-  ledger: (limit = 20) => get(`/ledger?limit=${limit}`),
+  ledger: (limit = 20) => get(`/ledger?limit=${limit}`, { fresh: true }),
   ledgerEntry: (fp) => get(`/ledger/${encodeURIComponent(fp)}`),
   publicKey: () => get('/attestation/public-key'),
   regulations: (q) => get(`/regulations${q ? `?q=${encodeURIComponent(q)}` : ''}`),
@@ -63,6 +81,7 @@ export const api = {
   sample: async (kind) => {
     const res = await request(`/sample-dataset?kind=${kind}&rows=800`);
     const blob = await res.blob();
-    return new File([blob], `finaudit_sample_${kind}.csv`, { type: 'text/csv' });
+    const name = kind === 'risky' ? 'dataset2_risky_payments.csv' : 'dataset1_clean_payments.csv';
+    return new File([blob], name, { type: 'text/csv' });
   },
 };

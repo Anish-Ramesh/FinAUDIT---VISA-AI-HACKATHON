@@ -22,3 +22,4 @@ backend/data/
 backend/tests/_ledger_test.jsonl
 backend/benchmarks/results_full.log
 .pytest_cache/
+backend/tests/_history_test*.db

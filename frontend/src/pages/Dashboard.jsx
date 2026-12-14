@@ -9,10 +9,11 @@ import FixKit from '../components/tabs/FixKit';
 import Drift from '../components/tabs/Drift';
 import Trust from '../components/tabs/Trust';
 import { api } from '../lib/api';
-import { STANDARDS } from '../lib/format';
+import { STANDARDS, downloadJSON } from '../lib/format';
+import { generatePDF } from '../utils/reportGenerator';
 
-const Dashboard = ({ report, onReport, history }) => {
-  const [tab, setTab] = useState('overview');
+const Dashboard = ({ report, onReport, history, initialTab = 'overview', cached = {}, pending = [], onSelectStandard }) => {
+  const [tab, setTab] = useState(initialTab);
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const [chatOpen, setChatOpen] = useState(false);
@@ -20,9 +21,11 @@ const Dashboard = ({ report, onReport, history }) => {
   const { scores, metadata, filename, standard } = report;
   const counts = scores.rule_counts || {};
   const flagged = useMemo(() => Object.values(report.column_map || {}).filter(c => c.sensitive).length, [report]);
+  const ready = STANDARDS.filter(s => cached[s]).length;
 
-  // Every re-score sends the signed provenance; the server refuses metadata that was edited client-side.
+  // Pre-computed standards switch instantly; anything else is re-scored from the signed profile.
   const rescore = async (std, extra = {}, label = std) => {
+    if (!extra.aliases && !extra.baselineFingerprint && onSelectStandard?.(std)) return true;
     setBusy(label);
     setError(null);
     try {
@@ -50,7 +53,7 @@ const Dashboard = ({ report, onReport, history }) => {
     <div className="stack fade-in" style={{ gap: 20 }}>
       <div className="between">
         <div style={{ minWidth: 0 }}>
-          <div className="eyebrow">Compliance audit</div>
+          <div className="eyebrow">Live run · compliance audit</div>
           <h1 className="truncate" style={{ fontSize: 24, marginTop: 4 }}>{filename}</h1>
           <div className="row-wrap faint" style={{ fontSize: 12.5, marginTop: 6 }}>
             <span className="num">{metadata.total_rows?.toLocaleString()} rows</span>·
@@ -61,16 +64,28 @@ const Dashboard = ({ report, onReport, history }) => {
             {report.baseline && <span className="chip chip-outline">drift baseline: {report.baseline.source}</span>}
           </div>
         </div>
-        <div className="stack" style={{ gap: 6, alignItems: 'flex-end' }}>
-          <span className="eyebrow">Standard</span>
-          <div className="seg" role="group" aria-label="Compliance standard">
-            {STANDARDS.map(s => (
-              <button key={s} aria-pressed={s === standard} onClick={() => s !== standard && rescore(s)} disabled={!!busy}>
-                {busy === s ? 'Scoring…' : s.replace(' Transaction', '')}
-              </button>
-            ))}
-          </div>
+        <div className="row-wrap">
+          <button className="btn btn-sm" onClick={() => downloadJSON(report, `finaudit_signed_${filename}_${standard.replace(/\W+/g, '_')}.json`)}
+            title="Download the signed report as JSON"><Icon name="download" size={14} /> Signed JSON</button>
+          <button className="btn btn-sm btn-primary" onClick={() => generatePDF(report)}>
+            <Icon name="file" size={14} /> PDF report</button>
         </div>
+      </div>
+
+      <div className="between" style={{ gap: 10 }}>
+        <div className="seg" role="group" aria-label="Compliance standard">
+          {STANDARDS.map(s => (
+            <button key={s} aria-pressed={s === standard} onClick={() => s !== standard && rescore(s)} disabled={!!busy}
+              title={cached[s] ? 'Pre-computed: opens instantly' : pending.includes(s) ? 'Pre-computing…' : ''}>
+              {busy === s ? 'Scoring…' : s.replace(' Transaction', '')}
+              {cached[s] && s !== standard && <span className="dot" style={{ color: 'var(--pass)', marginLeft: 6, width: 6, height: 6 }} />}
+            </button>
+          ))}
+        </div>
+        <span className={`chip ${ready === STANDARDS.length ? 'chip-pass' : 'chip-outline'}`}>
+          {ready === STANDARDS.length ? <><Icon name="check" size={12} /> All 6 standards ready — switching is instant</>
+            : <><span className="spinner" style={{ width: 10, height: 10 }} /> Pre-computing standards {ready}/6</>}
+        </span>
       </div>
 
       {error && <div className="callout callout-fail"><Icon name="alert" /> {error}</div>}

@@ -56,7 +56,7 @@ def _market_context(metadata: dict) -> dict | None:
 
 
 async def _evaluate(filename, metadata, standard, *, baseline=None, aliases=None, dataset_key=None,
-                    auto_baseline=True, market=True):
+                    auto_baseline=True, market=True, record=True):
     key = history.dataset_key(filename, dataset_key)
     base_info = None
     if baseline is None and auto_baseline:
@@ -90,9 +90,10 @@ async def _evaluate(filename, metadata, standard, *, baseline=None, aliases=None
         "baseline_used": bool(baseline), "timings": {"engine_ms": engine_ms},
     }
     from services.provenance import report_extras
-    record = provenance_service.build_record(filename, standard, scores, metadata, analysis, report_extras(report))
-    report["provenance"] = provenance_service.sign_record(record)
-    history.record(key, report["provenance"], standard, scores, report["opinion"], metadata)
+    attested = provenance_service.build_record(filename, standard, scores, metadata, analysis, report_extras(report))
+    report["provenance"] = provenance_service.sign_record(attested)
+    if record:
+        history.record(key, report["provenance"], standard, scores, report["opinion"], metadata, filename, aliases)
     return report
 
 
@@ -155,6 +156,8 @@ class ReEvaluateRequest(BaseModel):
     baseline: dict | None = None
     baseline_provenance: dict | None = None
     baseline_fingerprint: str | None = None
+    record: bool = True          # False for background pre-computation (keeps History to real audits)
+    market_context: dict | None = None
 
 
 def _require(ok_reason):
@@ -177,7 +180,8 @@ async def re_evaluate(req: ReEvaluateRequest):
         baseline = {**req.baseline, "_fingerprint": (req.baseline_provenance or {}).get("fingerprint")}
     aliases = {c: a for c, a in (req.aliases or {}).items() if a in CONCEPTS} or None
     return await _evaluate(req.filename, req.metadata, resolve_standard(req.standard), baseline=baseline,
-                           aliases=aliases, dataset_key=req.dataset_key, market=False)
+                           aliases=aliases, dataset_key=req.dataset_key, market=bool(req.market_context),
+                           record=req.record)
 
 
 class MetadataRequest(BaseModel):
@@ -214,6 +218,26 @@ def history_trend(dataset: str | None = None):
     if not dataset:
         return {"datasets": history.datasets()}
     return {"dataset": dataset, "runs": history.trend(history.dataset_key(dataset))}
+
+
+@router.get("/history/runs")
+def history_runs(q: str | None = None, standard: str | None = None, opinion: str | None = None,
+                 days: int | None = None, blockers: bool = False, limit: int = 200):
+    rows = history.search(q, standard, opinion, days, blockers, limit)
+    scores = [r["score"] for r in rows if r["score"] is not None]
+    return {"runs": rows, "summary": {
+        "count": len(rows), "datasets": len({r["dataset_key"] for r in rows}),
+        "avg_score": round(sum(scores) / len(scores), 1) if scores else None,
+        "adverse": sum(1 for r in rows if r["opinion"] == "Adverse"),
+        "with_blockers": sum(1 for r in rows if r["blockers"])}}
+
+
+@router.get("/history/run/{run_id}")
+def history_run(run_id: int):
+    hit = history.run(run_id)
+    if not hit:
+        raise HTTPException(status_code=404, detail="Audit not found or stored before reopening was supported")
+    return hit
 
 
 @router.get("/rules")

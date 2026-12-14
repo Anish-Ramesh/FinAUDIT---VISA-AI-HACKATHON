@@ -320,3 +320,47 @@ button { font: inherit; }
 .recharts-text { fill: var(--text-2); }
 .recharts-cartesian-grid line, .recharts-polar-grid-angle line, .recharts-polar-grid-concentric polygon { stroke: var(--chart-grid); }
 .recharts-default-tooltip { background: var(--bg-elev) !important; border: 1px solid var(--border) !important; border-radius: 8px; box-shadow: var(--shadow-2); }
+
+/* ------------------------------------------------------------------ */
+/* Global side navigation                                              */
+/* ------------------------------------------------------------------ */
+.app { min-height: 100vh; display: grid; grid-template-columns: 232px minmax(0, 1fr); }
+.app-main { padding: 28px 0 90px; min-width: 0; }
+.sidenav {
+  position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 6px;
+  padding: 18px 12px; background: var(--bg-elev); border-right: 1px solid var(--border);
+}
+.sidenav-brand { border: 0; background: none; cursor: pointer; color: var(--text); padding: 6px 10px 16px; text-align: left; }
+.sidenav-items { display: flex; flex-direction: column; gap: 2px; }
+.sidenav-item {
+  display: flex; align-items: center; gap: 11px; width: 100%; border: 0; background: transparent; cursor: pointer;
+  color: var(--text-2); font: inherit; font-weight: 600; font-size: 13.5px; padding: 9px 10px; border-radius: var(--r-md);
+  text-align: left;
+}
+.sidenav-item:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.sidenav-item[aria-current="page"] { background: var(--brand-soft); color: var(--brand-ink); }
+.sidenav-item:disabled { opacity: .45; cursor: not-allowed; }
+.sidenav-item .sidenav-label { display: flex; flex-direction: column; min-width: 0; }
+.sidenav-item small { font-weight: 500; font-size: 11px; color: var(--text-3); max-width: 150px; }
+.sidenav-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+.sidenav-note { font-size: 11px; color: var(--text-3); padding: 0 10px; line-height: 1.45; }
+@media (max-width: 900px) {
+  .app { grid-template-columns: 1fr; }
+  .sidenav {
+    position: sticky; top: 0; z-index: 40; height: auto; flex-direction: row; align-items: center;
+    padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--border); gap: 4px;
+  }
+  .sidenav-brand { padding: 0 6px 0 0; }
+  .sidenav-items { flex-direction: row; gap: 2px; }
+  .sidenav-item { width: auto; padding: 8px 10px; }
+  .sidenav-label { display: none !important; }
+  .sidenav-brand .sidenav-label { display: none; }
+  .sidenav-foot { margin: 0 0 0 auto; flex-direction: row; }
+  .app-main { padding-top: 18px; }
+}
+.sample-card {
+  display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: left; height: auto;
+  padding: 12px 14px; white-space: normal; border-radius: var(--r-md);
+}
+.sample-card b { font-size: 13.5px; }
+.sample-card span { font-weight: 500; font-size: 12.5px; color: var(--text-2); }

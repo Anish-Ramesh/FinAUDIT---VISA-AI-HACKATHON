@@ -1,23 +1,35 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Layout from './components/Layout';
 import Upload from './components/Upload';
 import Dashboard from './pages/Dashboard';
+import HistoryPage from './pages/HistoryPage';
 import VerifyPage from './pages/VerifyPage';
-import { generatePDF } from './utils/reportGenerator';
 import { clearHistory, loadHistory, loadTheme, saveTheme, saveToHistory } from './lib/storage';
-import { downloadJSON } from './lib/format';
+import { api } from './lib/api';
+import { STANDARDS } from './lib/format';
 
-const readHash = () => {
-  const h = window.location.hash || '';
-  if (!h.startsWith('#verify')) return { page: 'app', fp: '' };
-  return { page: 'verify', fp: decodeURIComponent(h.split('=')[1] || '') };
+const readRoute = () => {
+  const h = (window.location.hash || '').replace(/^#\/?/, '');
+  if (h.startsWith('verify')) return { page: 'verify', fp: decodeURIComponent(h.split('=')[1] || '') };
+  if (h.startsWith('history')) return { page: 'history' };
+  if (h.startsWith('live')) return { page: 'live' };
+  return { page: 'new' };
 };
+const go = (page) => { window.location.hash = page === 'new' ? '' : `/${page}`; };
+
+// Reports for one signed profile, keyed by standard. A new profile, a new mapping or a new
+// drift baseline starts a new bundle; switching standard inside a bundle is instant.
+const bundleKey = (r) => [r.provenance?.record?.metadata_hash, JSON.stringify(r.aliases || null),
+  r.baseline?.fingerprint || ''].join('|');
 
 function App() {
   const [report, setReport] = useState(null);
+  const [bundle, setBundle] = useState({ key: null, reports: {}, pending: [] });
   const [history, setHistory] = useState(loadHistory);
   const [theme, setTheme] = useState(loadTheme);
-  const [route, setRoute] = useState(readHash);
+  const [route, setRoute] = useState(readRoute);
+  const [landingTab, setLandingTab] = useState('overview');
+  const inflight = useRef(new Set());
 
   useEffect(() => {
     const root = document.documentElement;
@@ -27,34 +39,69 @@ function App() {
   }, [theme]);
 
   useEffect(() => {
-    const onHash = () => setRoute(readHash());
+    const onHash = () => setRoute(readRoute());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const accept = (r) => {
+  // Pre-compute every other standard for this profile in the background (not recorded as audits).
+  const prefetch = useCallback(async (base, { wait = false, onProgress } = {}) => {
+    const key = bundleKey(base);
+    const todo = STANDARDS.filter(s => s !== base.standard && !inflight.current.has(`${key}|${s}`));
+    todo.forEach(s => inflight.current.add(`${key}|${s}`));
+    setBundle(b => (b.key === key ? { ...b, pending: [...new Set([...b.pending, ...todo])] } : b));
+    let done = 0;
+    const jobs = todo.map(std => api.reEvaluate(base, std, { record: false })
+      .then(r => {
+        setBundle(b => (b.key === key ? { ...b, reports: { ...b.reports, [std]: r }, pending: b.pending.filter(p => p !== std) } : b));
+      })
+      .catch(() => setBundle(b => (b.key === key ? { ...b, pending: b.pending.filter(p => p !== std) } : b)))
+      .finally(() => { inflight.current.delete(`${key}|${std}`); done += 1; onProgress?.(done, todo.length); }));
+    if (wait) await Promise.all(jobs);
+  }, []);
+
+  const accept = useCallback((r, { prefetchOthers = true } = {}) => {
+    const key = bundleKey(r);
     setReport(r);
+    setBundle(b => (b.key === key ? { ...b, reports: { ...b.reports, [r.standard]: r } }
+      : { key, reports: { [r.standard]: r }, pending: [] }));
     setHistory(saveToHistory(r));
+    if (prefetchOthers) prefetch(r);
+  }, [prefetch]);
+
+  const openReport = (r, { tab = 'overview', all = false } = {}) => {
+    setLandingTab(tab);
+    accept(r, { prefetchOthers: !all });
+    go('live');
   };
-  const goHome = () => { window.location.hash = ''; setReport(null); };
+
+  const selectStandard = (std) => {
+    const cached = bundle.reports[std];
+    if (cached) { setReport(cached); return true; }
+    return false;
+  };
+
   const isDark = theme === 'dark' || (theme === 'system' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+  const page = route.page === 'live' && !report ? 'new' : route.page;
 
   return (
-    <Layout
-      hasData={!!report && route.page === 'app'}
-      isDark={isDark}
-      onToggleTheme={() => setTheme(isDark ? 'light' : 'dark')}
-      onReset={goHome}
-      onVerify={() => { window.location.hash = 'verify'; }}
-      onExportPDF={() => report && generatePDF(report)}
-      onExportJSON={() => report && downloadJSON(report, `finaudit_signed_${report.filename}_${report.standard.replace(/\W+/g, '_')}.json`)}
-    >
-      {route.page === 'verify' ? (
-        <VerifyPage fingerprint={route.fp} onBack={goHome} />
-      ) : !report ? (
-        <Upload onComplete={accept} history={history} onClearHistory={() => setHistory(clearHistory())} />
-      ) : (
-        <Dashboard report={report} onReport={accept} history={history} />
+    <Layout page={page} report={report} isDark={isDark} onNavigate={go}
+      onToggleTheme={() => setTheme(isDark ? 'light' : 'dark')}>
+      {page === 'verify' && <VerifyPage fingerprint={route.fp} onBack={() => go(report ? 'live' : 'new')} />}
+      {page === 'history' && <HistoryPage onOpen={(r) => openReport(r)} />}
+      {page === 'new' && (
+        <Upload history={history} onClearHistory={() => setHistory(clearHistory())}
+          onComplete={(r) => openReport(r)}
+          onCompleteAll={async (r, onProgress) => {
+            accept(r, { prefetchOthers: false });
+            await prefetch(r, { wait: true, onProgress });
+            setLandingTab('matrix');
+            go('live');
+          }} />
+      )}
+      {page === 'live' && report && (
+        <Dashboard key={bundle.key} report={report} onReport={(r) => accept(r)} history={history}
+          initialTab={landingTab} cached={bundle.reports} pending={bundle.pending} onSelectStandard={selectStandard} />
       )}
     </Layout>
   );

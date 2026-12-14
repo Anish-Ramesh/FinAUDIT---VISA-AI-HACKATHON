@@ -28,6 +28,11 @@ def _conn():
         created_at TEXT NOT NULL, standard TEXT, score REAL, binary_score REAL, coverage REAL, opinion TEXT,
         blockers INTEGER, dims TEXT, schema_hash TEXT, snapshot TEXT)""")
     con.execute("CREATE INDEX IF NOT EXISTS runs_key ON runs(dataset_key, id)")
+    have = {r[1] for r in con.execute("PRAGMA table_info(runs)").fetchall()}
+    for col, typ in (("filename", "TEXT"), ("n_rows", "INTEGER"), ("n_cols", "INTEGER"), ("metadata", "TEXT"),
+                     ("provenance", "TEXT"), ("aliases", "TEXT")):
+        if col not in have:  # migrate older databases in place
+            con.execute(f"ALTER TABLE runs ADD COLUMN {col} {typ}")
     return con
 
 
@@ -45,16 +50,22 @@ def schema_hash(metadata: dict) -> str:
     return hashlib.sha256(json.dumps(sig).encode()).hexdigest()
 
 
-def record(key: str, provenance: dict, standard: str, scores: dict, opinion: str, metadata: dict) -> None:
+def record(key: str, provenance: dict, standard: str, scores: dict, opinion: str, metadata: dict,
+           filename: str | None = None, aliases: dict | None = None) -> None:
+    """Store one audit. ``metadata`` is the projection (statistics, no values); with the signed
+    provenance it lets the History page reopen the audit through the signed re-evaluate path."""
     try:
         with _lock, _conn() as con:
             con.execute(
                 "INSERT INTO runs (dataset_key, fingerprint, created_at, standard, score, binary_score, coverage, "
-                "opinion, blockers, dims, schema_hash, snapshot) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "opinion, blockers, dims, schema_hash, snapshot, filename, n_rows, n_cols, metadata, provenance, "
+                "aliases) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (key, provenance["fingerprint"], datetime.now(timezone.utc).isoformat(), standard,
                  scores.get("health_score"), scores.get("binary_score"), scores.get("coverage"), opinion,
                  len(scores.get("blockers") or []), json.dumps(scores.get("dimension_scores", {})),
-                 schema_hash(metadata), json.dumps(snapshot(metadata))))
+                 schema_hash(metadata), json.dumps(snapshot(metadata)), filename or key,
+                 metadata.get("total_rows"), metadata.get("total_columns"), json.dumps(metadata),
+                 json.dumps(provenance), json.dumps(aliases) if aliases else None))
     except sqlite3.Error as e:
         print(f"⚠️  [History] not recorded: {e}")
 
@@ -105,3 +116,48 @@ def datasets(limit: int = 30) -> list:
     except sqlite3.Error:
         return []
     return [{"dataset_key": k, "runs": n, "last": t} for k, n, t in rows]
+
+
+def search(q: str | None = None, standard: str | None = None, opinion: str | None = None,
+           days: int | None = None, blockers_only: bool = False, limit: int = 200) -> list:
+    """Filtered list of audits for the History page (newest first)."""
+    where, args = [], []
+    if q:
+        where.append("(lower(coalesce(filename, dataset_key)) LIKE ? OR fingerprint LIKE ?)")
+        args += [f"%{q.lower()}%", f"{q.lower()}%"]
+    if standard:
+        where.append("standard = ?")
+        args.append(standard)
+    if opinion:
+        where.append("opinion = ?")
+        args.append(opinion)
+    if days:
+        from datetime import timedelta
+        where.append("created_at >= ?")
+        args.append((datetime.now(timezone.utc) - timedelta(days=days)).isoformat())
+    if blockers_only:
+        where.append("blockers > 0")
+    sql = ("SELECT id, created_at, coalesce(filename, dataset_key), dataset_key, standard, score, binary_score, "
+           "coverage, opinion, blockers, fingerprint, n_rows, n_cols, metadata IS NOT NULL FROM runs"
+           + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id DESC LIMIT ?")
+    try:
+        with _lock, _conn() as con:
+            rows = con.execute(sql, (*args, max(1, min(limit, 1000)))).fetchall()
+    except sqlite3.Error:
+        return []
+    cols = ("id", "created_at", "filename", "dataset_key", "standard", "score", "binary_score", "coverage", "opinion",
+            "blockers", "fingerprint", "rows", "columns", "reopenable")
+    return [dict(zip(cols, r)) for r in rows]
+
+
+def run(run_id: int) -> dict | None:
+    try:
+        with _lock, _conn() as con:
+            r = con.execute("SELECT coalesce(filename, dataset_key), dataset_key, standard, metadata, provenance, "
+                            "aliases FROM runs WHERE id = ?", (run_id,)).fetchone()
+    except sqlite3.Error:
+        return None
+    if not r or not r[3]:
+        return None
+    return {"filename": r[0], "dataset_key": r[1], "standard": r[2], "metadata": json.loads(r[3]),
+            "provenance": json.loads(r[4]), "aliases": json.loads(r[5]) if r[5] else None}
