@@ -1,38 +1,262 @@
-# 🛡️ FinAUDIT: Agentic Platform for Privacy-Preserving Financial Data Governance and Compliance
+# 🛡️ FinAUDIT — Agentic Platform for Privacy-Preserving Financial Data Governance and Compliance
 
-> **Visa AI Hackathon Submission · Phase 2.1**
-> **Core Stack**: FastAPI • LangGraph • DuckDB • React • Google Gemini • Apizie • Recharts
+> Audit financial datasets against six regulatory standards **without exposing a single record**.
+> Deterministic rules decide every verdict, an agentic AI pipeline explains and fixes, and every report is cryptographically signed.
+
+**Live demo:** https://visa-ai-problem-statement-3.onrender.com
+(free hosting — the first visit after idle can take up to a minute to wake up)
+
+**Stack:** FastAPI · LangGraph · DuckDB · pandas · Google Gemini · React 19 + Vite · Recharts · RSA-PSS / WebCrypto · SQLite · Apizie
 
 ---
 
-## 🧭 Phase 2.1: From Auditor to Governance Platform
+## Contents
 
-| Upgrade | What it does | Where |
+1. [What FinAUDIT does](#what-finaudit-does)
+2. [Key features](#key-features)
+3. [Architecture](#architecture)
+4. [The web app, screen by screen](#the-web-app-screen-by-screen)
+5. [Standards and rules](#standards-and-rules)
+6. [Value detectors](#value-detectors)
+7. [Agentic AI pipeline](#agentic-ai-pipeline)
+8. [Trust: signatures, ledger and verification](#trust-signatures-ledger-and-verification)
+9. [Command-line tool and CI/CD gate](#command-line-tool-and-cicd-gate)
+10. [Connectors](#connectors)
+11. [Measured results](#measured-results)
+12. [Getting started](#getting-started)
+13. [Configuration](#configuration)
+14. [API reference](#api-reference)
+15. [Project structure](#project-structure)
+16. [Testing and benchmarks](#testing-and-benchmarks)
+17. [Security and privacy notes](#security-and-privacy-notes)
+18. [Team](#team)
+
+---
+
+## What FinAUDIT does
+
+Banks and payment companies must prove that their payment, KYC (Know Your Customer) and risk datasets satisfy
+privacy, card-security, anti-money-laundering and risk-data regulations at the same time. Manual review reads the very
+records it is meant to protect, and AI-only tools can state a compliance verdict that nothing actually computed.
+
+FinAUDIT takes a different approach:
+
+1. **Profile, then discard.** A dataset is reduced in memory to a *metadata projection* — column statistics plus
+   counts from value detectors. Raw rows are deleted at the end of the request and are never stored or sent anywhere.
+2. **Code decides.** 66 deterministic rules across six standards compute every score and verdict.
+   The same input always produces the same result.
+3. **AI explains, cites and fixes.** A seven-node LangGraph pipeline turns the verdicts into a cited remediation plan,
+   verifies its own narrative against the verdicts, and generates runnable fix code. It can never change a score.
+4. **Everything is provable.** Every report is RSA-PSS signed, appended to a hash-chained ledger, and verifiable by
+   anyone — in the browser, with no trust in the server.
+
+---
+
+## Key features
+
+| Area | Feature |
+| :--- | :--- |
+| **Privacy** | Metadata-only processing · raw rows discarded per request · small-sample suppression of min/max/mean · optional *strict* privacy mode · sensitive column names pseudonymised before any AI call |
+| **Profiling** | pandas engine for small files, **DuckDB streaming engine** for large ones (exact SQL aggregates + seeded reservoir sample, constant memory) · CSV, JSON, Excel, Parquet up to 50 MB in the UI, unlimited via CLI |
+| **Detection** | In-boundary value detectors: Luhn card numbers, masked PANs, magnetic-stripe track data, LEI check digits, PII hidden in free text, date validity, Benford's-law deviation, live currency codes |
+| **Scoring** | 66 rules · graded score (partial credit) and binary score · coverage disclosed · *not assessable* rules excluded (no unearned points) · severity levels · **blockers force an Adverse opinion** · 8 quality dimensions |
+| **Standards** | General Transaction (data quality), GDPR, Visa CEDP, AML / FATF, PCI DSS, Basel II / III — or all six at once |
+| **Agentic AI** | 7-node LangGraph pipeline · regulatory retrieval (BM25) with clause citations · Pydantic-validated structured output · narrative verifier · remediation code generator · deterministic fallback when no model key is set |
+| **Remediation** | Executable **Fix kit**: DuckDB SQL fix script, Great Expectations suite, dbt `schema.yml` tests |
+| **Human in the loop** | AI-suggested semantic column mappings that apply only after an analyst confirms them |
+| **Governance** | Metadata-only audit history (SQLite) · schema-drift detection between audits · new-sensitive-column alerts · score trends · filterable History page |
+| **Trust** | RSA-PSS (RSA-2048, SHA-256) signatures · canonical JSON fingerprints · hash-chained append-only ledger · signed-context enforcement on re-score and chat · public verification page with sample genuine/tampered reports · QR code on every PDF |
+| **Reference data** | Apizie API: today's traded currencies and ECB / market FX rates (USD-normalised volume); GLEIF LEI and SEC company lookups when the plan allows |
+| **Delivery** | React dashboard · signed JSON + PDF export · AI auditor chat · CLI (`finaudit`) · reusable GitHub Action · Docker, Render and Railway configs |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Sources
+        U[Browser upload]
+        C[CLI / GitHub Action]
+        X[S3 · GCS · HTTPS · Postgres · MySQL · SQLite · Snowflake · BigQuery]
+    end
+
+    subgraph Boundary["Privacy boundary (single request, in memory)"]
+        P[Profiler<br/>pandas ≤200k rows · DuckDB above]
+        D[Value detectors<br/>Luhn · LEI · PII-in-text · Benford · dates · currencies]
+    end
+
+    U & C & X --> P --> D
+    D -->|metadata projection only| R[Rules engine<br/>66 rules · coverage · severity · blockers]
+    R --> S[Scoring<br/>graded · binary · dimensions · opinion]
+    S --> A
+
+    subgraph A[Agentic pipeline · LangGraph]
+        direction TB
+        A1[Privacy guardrail] --> A2[Metadata analyst] --> A3[Insights] --> A4[Regulatory retriever · BM25]
+        A4 --> A5[Advisor · Gemini · structured output] --> A6[Narrative verifier] --> A7[Remediation code generator]
+    end
+
+    A --> T[Provenance<br/>RSA-PSS signature · hash-chained ledger]
+    T --> H[(Metadata-only history<br/>SQLite)]
+    T --> O[Dashboard · PDF + QR · signed JSON · Fix kit · CLI exit code]
+```
+
+**Four layers**
+
+| Layer | Responsibility | Main code |
 | :--- | :--- | :--- |
-| **Streaming DuckDB engine** | Exact SQL aggregates over every row + a seeded reservoir sample for value detectors; constant memory; identical verdicts to the pandas engine on every benchmark dataset | `services/profiler_sql.py` |
-| **More in-boundary detectors** | LEI check digits (ISO 17442 / ISO 7064), PII hidden in notes (SSN, IBAN mod-97, e-mail, Luhn cards), Benford first-digit MAD, refund-aware negative amounts | `services/ingestion.py` |
-| **66 rules, severity + blockers** | 6 new value rules; prohibitions are *blockers* that force an Adverse opinion; coverage shown with every score | `core/rules_engine.py`, `services/scoring.py` |
-| **7-node agentic pipeline** | guardrail → analyst → insights → **regulatory retriever (BM25, clause citations)** → advisor (**Pydantic structured output**, reasoning model) → verifier (**rejects invented clauses**) → **code generator** | `ai/agent.py`, `ai/retrieval.py`, `ai/regulations.json` |
-| **Executable fixes** | DuckDB SQL fix script, Great Expectations suite, dbt `schema.yml` — tested: running the SQL removes every PCI blocker | `services/remediation.py`, *Fix kit* tab |
-| **Human-in-the-loop schema mapping** | Proposes concepts for opaque columns from names + statistics; nothing applies until an analyst confirms | `/api/mapping/suggest`, *Column intelligence* |
-| **CLI & CI/CD gate** | `finaudit audit data.parquet --standard pci --fail-under 85` (exit 1 on low score or blocker) + reusable GitHub Action | `backend/finaudit_cli.py`, `action.yml` |
-| **Connectors** | Files/globs, `s3://`, `gs://`, `https://`, PostgreSQL/MySQL/SQLite (DuckDB), Snowflake/BigQuery via SQLAlchemy strict push-down | `services/connectors.py` |
-| **Signed context** | `/re-evaluate`, `/chat`, `/mapping/suggest` refuse metadata/scores that do not match a valid signature | `services/provenance.py` |
-| **Browser verification** | WebCrypto RSA-PSS check + public `#verify` page; QR code on every PDF | `frontend/src/lib/verify.js` |
-| **Metadata-only history** | SQLite of fingerprints, scores, schema snapshots → live drift rule, new-PII alerts, trend chart | `services/history.py` |
-| **Live reference data (Apizie)** | Today's traded currencies, ECB FX rates (USD-normalised volume); GLEIF LEI and SEC company lookups when the key's plan allows | `services/reference.py` |
+| 1 · Profiling | Stream the source, compute statistics and detector counts, discard rows | `services/ingestion.py`, `services/profiler_sql.py`, `services/connectors.py` |
+| 2 · Rules | Map columns to concepts (by name, value or human mapping), run 66 rules, score | `core/vocab.py`, `core/rules_engine.py`, `services/scoring.py` |
+| 3 · Agentic | Retrieve regulation, advise, verify, generate fixes | `ai/agent.py`, `ai/retrieval.py`, `ai/regulations.json`, `services/remediation.py` |
+| 4 · Trust & delivery | Sign, chain, store history, detect drift, serve UI / CLI | `services/provenance.py`, `services/history.py`, `services/drift.py`, `finaudit_cli.py`, `frontend/` |
 
-### Run the gate locally
+---
+
+## The web app, screen by screen
+
+A global sidebar links **New audit**, **Live run**, **History** and **Verify a report** on every page, with a dark-mode toggle.
+
+### New audit
+- Drag-and-drop upload (CSV, JSON, Excel, Parquet).
+- Choose one standard or **All standards (compare all six)**.
+- Privacy mode: *Standard* or *Strict*.
+- Optional live reference data (Apizie).
+- Two synthetic demo datasets (no real people):
+  - **Dataset 1 — Clean payments**: masked cards, valid codes, recent dates → passes.
+  - **Dataset 2 — Risky payments**: stored card numbers and CVV, ID numbers in notes, wrong dates, duplicates → fails.
+
+### Live run (dashboard)
+The header shows file, rows, columns, privacy mode, profiling engine and drift baseline, plus **Signed JSON** and **PDF report** downloads.
+The other five standards are pre-computed in the background, so switching standard is instant (green dot = ready).
+
+| Tab | What it shows |
+| :--- | :--- |
+| **Overview** | Blocker banner · score gauge with coverage ring · audit opinion (Unqualified / Qualified / Adverse) · binary score · rules passed / failed / not assessable · dimension radar · AI executive analysis with verification badge · cited remediation plan |
+| **Standards matrix** | The same profile scored under all six standards, graded vs binary |
+| **Rules** | Every rule with status, severity, dimension and evidence; filters and search |
+| **Column intelligence** | Per-column concepts and evidence (name / value / mapped), detector rates, sensitive flags, **human-in-the-loop mapping**, live FX and LEI lookups |
+| **Fix kit** | Downloadable DuckDB SQL, Great Expectations suite and dbt tests |
+| **Drift & history** | Breaking / compatible schema changes, new sensitive columns, distribution shifts, score trend, choose any earlier audit as baseline |
+| **Trust & verification** | Digital seal, fingerprint, in-browser and server verification, public key, ledger chain |
+
+An **Ask the auditor** button opens an AI chat drawer that answers only from the signed audit record. The live run survives a browser refresh.
+
+### History
+Every audit the server has run — fingerprints, scores and statistics only.
+Filters (file search, standard, opinion, period, blockers only), summary KPIs, score-over-time chart,
+**Open** (shows the stored signed report instantly, with all six standards ready) and **Verify** per row.
+
+### Verify a report
+Drop a signed JSON or paste a fingerprint from the PDF QR code. The signature is checked in the browser (WebCrypto)
+and by the server, and the ledger is searched. Built-in samples:
+**Sample A — Genuine report** (every check valid) and **Sample B — Tampered report** (score edited after signing → NOT valid).
+
+### Demo history
+`backend/seed/demo_history.db` holds both demo datasets audited under all six standards (metadata only).
+When a deployment starts with an empty History it imports these audits and **re-signs each record with its own key**,
+so the hosted dashboard is populated after every restart and Open / Verify work without sharing a private key.
+Set `FINAUDIT_SEED_DEMO=0` to start empty; rebuild with `python scripts/build_demo_seed.py`.
+
+---
+
+## Standards and rules
+
+| Standard | Focus | Example rules |
+| :--- | :--- | :--- |
+| General Transaction | Data quality across 8 dimensions | completeness, uniqueness of IDs, valid dates, currency validity, freshness |
+| GDPR | Privacy | purpose and consent basis, data minimisation, storage limitation, special-category data, PII in free text |
+| Visa CEDP | Commercial payment data | no unauthorised PAN storage, required enhanced-data fields |
+| AML / FATF | Anti-money laundering | KYC identifiers, record keeping, wire-transfer data, suspicious-pattern support |
+| PCI DSS v4.0 | Card security | no CVV / track data retention (3.3.1), PAN unreadable (3.5.1) |
+| Basel II / III (BCBS 239) | Risk data aggregation | amount accuracy (refund-aware), duplicate prevention, counterparty LEI, timeliness |
+
+**How scoring works**
+
+- **Graded score** — each rule earns partial credit (Σ weight × score / Σ weight).
+- **Binary score** — pass/fail per rule, reported alongside for comparison.
+- **Coverage** — share of rules that had evidence. Rules with no evidence are *not assessable* and leave the denominator, so no score is unearned.
+- **Severity** — blocker, critical, major, minor.
+- **Blockers** (e.g. stored CVV or raw PAN) force an **Adverse** opinion regardless of the score.
+- **Opinion** — Unqualified (clean), Qualified (fair except for listed matters), Adverse (does not meet the standard).
+
+Column concepts are matched token-by-token with per-concept exclusions (so `updated_by` is not a date and `national_id`
+is not a country), confirmed by value detectors, or set by an analyst through human-in-the-loop mapping.
+
+---
+
+## Value detectors
+
+Detectors run inside the privacy boundary and keep **only counts or rates**:
+
+| Detector | What it finds |
+| :--- | :--- |
+| Luhn PAN | Real card numbers (check-digit valid), even in renamed columns |
+| Masked PAN | Properly masked cards (e.g. `411111******1234`) |
+| Track data | Magnetic-stripe data that must never be stored |
+| LEI | Legal Entity Identifiers validated with ISO 17442 / ISO 7064 check digits |
+| PII in text | National ID numbers, IBANs (mod-97), e-mails and card numbers hidden in notes |
+| Dates | Date-like text that fails to parse or swaps day and month |
+| Benford | First-digit mean absolute deviation on amounts (possible manipulation) |
+| Currency | ISO 4217 codes, optionally checked against today's traded currencies (Apizie) |
+| Refunds | Negative amounts explained by refund / credit transaction types |
+
+---
+
+## Agentic AI pipeline
+
+Seven LangGraph nodes, each receiving only metadata and verdicts:
+
+1. **Privacy guardrail** — pseudonymises sensitive column names before any model call.
+2. **Metadata analyst** — classifies the dataset (e.g. cardholder data, ledger, KYC).
+3. **Insights** — summarises scores, failures and largest score losses.
+4. **Regulatory retriever** — BM25 search over a curated clause corpus (`ai/regulations.json`).
+5. **Advisor** — reasoning model (`gemini-3.1-pro-preview` by default) returns a Pydantic-validated plan where every step cites a clause.
+6. **Narrative verifier** — drops steps that cite passing rules or unknown clauses, adds missing critical findings, flags unsupported numbers.
+7. **Remediation code generator** — produces the SQL, Great Expectations and dbt artifacts.
+
+The chat assistant and schema-mapping suggestions use a fast model (`gemini-3-flash-preview` by default).
+Without a model key every feature still works: the plan, narrative and chat fall back to deterministic output.
+
+---
+
+## Trust: signatures, ledger and verification
+
+- The **attested record** binds every number a report shows: scores, coverage, hashes of the metadata, rule results,
+  analysis, mappings, drift baseline, fix artifacts and reference context.
+- Its **fingerprint** is the SHA-256 of canonical JSON (sorted keys, normalised numbers), reproducible in any language.
+- The fingerprint and timestamp are signed with **RSA-PSS** (RSA-2048, SHA-256, salt length 222).
+- Each signature is appended to a **hash-chained ledger**; editing or removing an entry breaks the chain.
+- **Signed context:** re-score, chat and mapping endpoints refuse metadata or scores that do not match a valid signature.
+- **Verification:** `/api/verify`, the public key at `/api/public-key`, the browser verifier (WebCrypto), the Verify page, the PDF QR code and `finaudit verify`.
+
+---
+
+## Command-line tool and CI/CD gate
 
 ```bash
 pip install ./backend
-finaudit audit payments.parquet --standard all --fail-under 85 --sql-fix fix.sql --expectations ge.json --dbt schema.yml
+
+# score a file under PCI DSS; exit code 1 if below 85 or any blocker is found
+finaudit audit payments.parquet --standard pci --fail-under 85
+
+# all standards, write signed JSON and the fix kit
+finaudit audit payments.parquet --standard all --json report.json --sign \
+  --sql-fix fix.sql --expectations ge.json --dbt schema.yml
+
+# object storage with aggregates only (no value sample leaves the source)
 finaudit audit "s3://bucket/exports/*.parquet" --standard pci --strict-pushdown
+
+# a database table
 finaudit audit postgresql://user@host/db --table public.payments --standard basel
-finaudit verify report.json
+
+finaudit verify report.json      # verify a signed report
+finaudit rules --standard gdpr   # list the rule catalogue
 ```
 
-### In GitHub Actions
+Other options: `--privacy strict`, `--reference` (Apizie), `--explain` (AI narrative), `--allow-blockers`, `--table-name`, `-v`, `-q`.
+
+**GitHub Action**
 
 ```yaml
 - uses: Anish-Ramesh/FinAUDIT---VISA-AI-HACKATHON@main
@@ -42,347 +266,191 @@ finaudit verify report.json
     fail-under: "85"
 ```
 
-Set `APIZIE_API_KEY` in `backend/.env` to enable live reference data (free plan: currency list + FX rates).
+The action uploads the JSON report, SQL fix, expectations and dbt tests as build artifacts.
 
 ---
 
-## 🚀 Phase 2: What Changed
+## Connectors
 
-Phase 1 proved the architecture: records are reduced to a statistical projection, a deterministic engine
-owns every verdict, and the language model only explains. The Phase 1 research paper also measured where
-that engine fell short. **Phase 2 closes those gaps without weakening the privacy boundary.**
+| Source | How |
+| :--- | :--- |
+| Local files and globs | CSV, JSON, Excel, Parquet |
+| `s3://`, `gs://`, `https://` | DuckDB `httpfs` |
+| PostgreSQL, MySQL, SQLite | DuckDB attach |
+| Snowflake, BigQuery and other SQLAlchemy URLs | Aggregate push-down; `--strict-pushdown` keeps value samples at the source |
 
-| Gap measured in Phase 1 | Phase 2 fix | Result (`backend/benchmarks`) |
+---
+
+## Measured results
+
+From `backend/benchmarks` (results in `benchmarks/results/`), comparing the baseline rule engine
+(`benchmarks/legacy_v1`) with the current engine on identical synthetic data:
+
+| Measure | Baseline | FinAUDIT |
 | :--- | :--- | :--- |
-| 16 of 60 rules could never fail (29% score floor) | Rules become evidence-bearing or are marked *not assessable* and removed from the denominator; coverage is shown with every score | **0** unconditional rules over 30,000 fuzzed profiles |
-| Substring name matching collided (`updated_by` → date, `national_id` → country) | Token-aware concept vocabulary with per-concept exclusions | Collisions **11/16 → 0/16** |
-| Future-dated retention column masked 400-day-old data | Timeliness uses event-time columns and the newest *past* date only | P3 now detected |
-| `created_at` in DD/MM/YYYY was never tested | Event-time recognition (`created_at`, `settled_on`) + value-level date detection | P4 now detected |
-| `customer_id` satisfied KYC presence | Strict KYC concept + populated-column requirement | P6 now fully detected |
-| Renaming `pan_raw` → `ref_value_a` evaded PCI | In-boundary Luhn and track-data detectors (counts only) | Spoofed dataset PCI **100 → 54.5** |
-| Binary scoring threw away partial credit | Graded score (Σ w·score/Σ w) alongside binary and the Phase 1 formula | All three reported |
-| Specialised standards collapsed to one dimension | Explicit `dimension` per rule | 3–5 dimensions per standard |
-| Narrative could contradict verdicts unchecked | New 5th node **narrative_verifier**: drops steps citing passing rules, injects missing critical findings, flags unsupported numbers | Grounding report on every analysis |
-| Extremal stats leaked singleton records | Small-n suppression + optional **strict privacy mode** | No min/max/mean below n=10 |
-| Sensitive column names sent to the model | Guardrail pseudonymises special-category and credential names | `redacted_xxxxxx` aliases |
-| Signature only; no public verification | `/api/public-key`, `/api/verify`, report-body rebinding, **hash-chained ledger** | Tamper of any score/rule/narrative detected |
-| Committed signing key, hard-coded proxy key | Keys from env/disk only; proxy only via `RAPIDAPI_KEY` | Nothing secret in the repo |
-| No upload limit; path traversal in static route | `FINAUDIT_MAX_UPLOAD_MB`, resolved-path check | — |
-
-### New in the dashboard
-
-* **Overview**: score gauge with coverage ring, opinion, radar of dimensions, verified remediation plan, largest score losses.
-* **Standards matrix**: all six standards scored from one profile; click to switch.
-* **Rules**: filter by pass / fail / not assessable, dimension, search; expand for evidence and columns.
-* **Column intelligence**: every column's mapped concepts, whether found by name or by value, detector rates, sensitive flags.
-* **Schema drift**: compare against an earlier audit's profile (kept only in your browser) and score the drift rule.
-* **Trust & verification**: seal details, one-click verification, verify a saved signed JSON, public key, ledger chain.
-* Dark mode, drag-and-drop, synthetic sample datasets, strict privacy toggle, signed JSON export, richer PDF opinion, auditor chat drawer with suggested questions.
-
-### Run the tests and the benchmark
-
-```bash
-cd backend
-python -m pytest tests -q                     # 64 tests
-python -m benchmarks.run_benchmark            # writes benchmarks/results/phase2_results.json
-python -m benchmarks.run_benchmark --quick    # ~1 minute
-```
-
-The benchmark re-creates the paper's corpus (D1 governed, D2 six planted defects, D3 card leak, D4 opaque
-names) plus D5 (card columns renamed to evade name matching), and runs the Phase 1 engine
-(`benchmarks/legacy_v1`) and the Phase 2 engine on identical data.
-
-### Phase 2 environment variables
-
-```ini
-GOOGLE_API_KEY=...            # optional: without it a deterministic remediation plan is used
-GOOGLE_CHAT_API_KEY=...       # optional: separate chat key
-FINAUDIT_PRIVATE_KEY=...      # PEM or base64 PEM; keeps signatures valid across restarts
-FINAUDIT_MAX_UPLOAD_MB=50
-FINAUDIT_SMALL_N=10           # suppress extrema below this row count
-FINAUDIT_DETECTOR_SAMPLE=200000  # value detectors read at most this many values per column
-FINAUDIT_AGENT_MODEL=gemini-3-flash-preview
-FINAUDIT_CORS_ORIGINS=*
-RAPIDAPI_KEY=...              # optional fallback model endpoint
-```
+| Rules that can never fail (30,000 fuzzed profiles) | 16 | **0** |
+| Ordinary column names misread as sensitive concepts | 11 / 16 | **0 / 16** |
+| Planted defects detected | 2 / 9 | **9 / 9** |
+| PCI DSS score of a dataset with renamed card columns | 100 | **63.0** |
+| 1,000,000 rows profiled | 54.3 s | **20.2 s** (DuckDB) |
+| pandas vs DuckDB verdict differences | — | **0** |
+| Distinct reports for repeated identical runs | — | **1** (deterministic) |
 
 ---
 
-> The chapters below describe the original (Phase 1) design, which Phase 2 extends.
+## Getting started
 
-## � Prologue: The Compliance Crisis
-
-In the modern financial world, compliance is a bottleneck. Data teams spend thousands of hours manually mapping columns (e.g., "Is 'Billing_Loc' an address?"), running strict arithmetic checks (Basel III), and cross-referencing global standards like GDPR and PCI DSS. A single human error can lead to millions in fines.
-
-**FinAUDIT was born to solve this.**
-
-It is not just a tool; it is an **Autonomous AI Auditor**. It combines the mathematical certainty of code (Deterministic) with the reasoning power of Large Language Models (Probabilistic). This document tells the story of how a raw file becomes a boardroom-ready audit report.
-
----
-
-## ⚡ Chapter 1: The Ingestion (The Security Gate)
-
-**"Data enters the system, but the risk stays out."**
-
-The journey begins when a user uploads a CSV or Excel file via the secured React Frontend. In a traditional system, this file might be stored dangerously. In FinAUDIT, we use a **Zero-Copy PII Architecture**.
-
-### 1.1 The Ingestion Security (Zero-Copy)
-
-Before any processing happens, the **Python Backend (FastAPI)** captures the file stream in-memory.
-
-- **Profiling**: We use `pandas` to extract _only_ statistical metadata.
-- **Data Discard**: The raw rows (containing Names, CC Numbers) are discarded immediately after profiling.
-- **Artifact Creation**: The system generates a `metadata` object that represents the _shape_ of the data, not the content.
-
-```json
-// The only data that survives Ingestion
-{
-  "total_rows": 50000,
-  "columns": {
-    "transaction_amnt": {
-      "type": "float",
-      "null_percentage": 0.02,
-      "min": -50.0
-    },
-    "customer_ssn": { "type": "string", "unique_count": 49000 },
-    "residency_code": { "type": "string", "null_percentage": 15.4 }
-  }
-}
-```
-
-_Technical Note_: This JSON is safe to send to any LLM because it contains no PII, yet it describes the data perfectly.
-
----
-
-## 🧠 Chapter 2: The Rules Engine (The Logic Core)
-
-**"Before the Agent thinks, the Code verifies."**
-
-We cannot hallucinate compliance. A Credit Card number is either masked (PCI DSS pass) or it isn't (Fail). We built a custom `RulesEngine` in `core/rules_engine.py` that acts as the deterministic foundation.
-
-### 2.1 Smart Column Mapping (Regex Intelligence)
-
-The system does not require users to tag columns. It uses **Advanced Regex Semantics** to "understand" the schema.
-
-| Concept        | Patterns Detected (Partial List) |
-| :------------- | :------------------------------- | --------- | --------- | ------------ | ----------- | ------------ | ---------------- |
-| **Address**    | `r"address                       | domicile  | residency | municipality | territory   | provenance"` |
-| **KYC**        | `r"tin                           | ein       | ssn       | passport     | national_id | govt_id      | driver_license"` |
-| **Financials** | `r"principal                     | exposure  | remitter  | beneficiary  | ledger      | gl_code"`    |
-| **Security**   | `r"token                         | encyrpted | cipher    | hash         | salt        | key_id"`     |
-
-### 2.2 The Compliance Matrix
-
-Once columns are mapped, the engine executes 30+ strict binary checks across 5 standards:
-
-1.  **Visa CEDP**:
-    - _Check_: `visa_no_unauthorized_storage`
-    - _Logic_: IF column matches `pan|credit_card` AND format is `raw` (detected via sample stats) → **FAIL**.
-2.  **GDPR**:
-    - _Check_: `gdpr_storage_limitation`
-    - _Logic_: MUST have `retention|purge|ttl` columns present.
-3.  **Basel III**:
-    - _Check_: `basel_amount_accuracy`
-    - _Logic_: `min` value of `amount` columns must be >= 0 (No negative exposure).
-4.  **AML/FATF**:
-    - _Check_: `aml_suspicious_patterns`
-    - _Logic_: Data must contain both `amount` (Volume) and `timestamp` (Velocity) to support audit.
-    - _Check_: `aml_kyc_identifier` (Must be Present).
-
-_Output_: A `scores` dictionary (0-100) for every dimension.
-
----
-
-## 🤖 Chapter 3: The Agentic Brain (LangGraph)
-
-**"The logic finds the errors. The AI explains the risk."**
-
-This is the crown jewel. We use **LangGraph** to orchestrate a State Machine of AI Agents. It is a 4-step pipeline that mimics a human audit team.
-
-### 3.1 The Agent State
-
-Data flows through the graph in this schema:
-
-```python
-class AgentState(TypedDict):
-    metadata: dict           # The Safe JSON from Chapter 1
-    scores: dict             # The Rules Result from Chapter 2
-    dataset_type: str        # e.g., "High-Velocity Transaction Ledger"
-    insights: str            # "Health is low due to PCI failures"
-    privacy_check: str       # "Passed: No SSN in keys"
-    analysis: dict           # Final Report
-```
-
-### 3.2 The Node Workflow (Deep Dive)
-
-The AI architecture is not a black box. It is a **Sequential State Machine** where each agent passes a structured "State Object" to the next.
-
-#### **Step 1: The Privacy Guardrail 🛡️**
-
-- **Role**: The Gatekeeper.
-- **Input**: Raw `metadata` (Column names).
-- **Action**: It executes a pre-LLM scan using a restricted keyword list (`ssn`, `password`, `secret`).
-- **Logic**:
-  - _Safe_: "No PII keys found. Proceed to analysis."
-  - _Unsafe_: "ALERT: Column 'user_password' detected." -> **ABORT**.
-- **Why?**: To strictly prevent the LLM from even _seeing_ potentially compromised schema keys.
-
-#### **Step 2: The Metadata Analyst 📊**
-
-- **Role**: The Context Engine.
-- **Input**: `metadata` + `privacy_check_result`.
-- **Action**: It looks at the _combination_ of columns to determine the dataset's purpose.
-- **Decision Tree**:
-  - IF `amounts` + `dates` + `gl_code` ARE PRESENT → Classify as **"Financial Ledger"**.
-  - IF `passport` + `dob` + `address` ARE PRESENT → Classify as **"KYC Identity Data"**.
-- **Why?**: A "Missing Address" is critical for KYC data but irrelevant for a General Ledger. Context changes the rules.
-
-#### **Step 3: The Insights Agent 📈**
-
-- **Role**: The Quantitative Scientist.
-- **Input**: `scores` (from Rules Engine) + `dataset_type`.
-- **Action**: It translates raw numbers into narrative trends.
-- **Output Example**:
-  > "Health Score is 45/100. While GDPR compliance is perfect (100%), the dataset fails the 'Visa CEDP' check because 15% of rows in the 'Credit_Card' column appear unmasked."
-- **Why?**: The LLM needs a summarized "view" of the math, not just a raw dump of 50 score variables.
-
-#### **Step 4: The Advisory Agent (The CCO) 🧑‍⚖️**
-
-- **Role**: Chief Compliance Officer.
-- **Model**: **Gemini 3.1 Pro Preview** (Chosen for 128k context window).
-- **Input**: `Insight Narrative` + `Detailed Rule Failures` + `Regulatory Text`.
-- **Action**: It generates the remediation strategy.
-- **Logic**:
-  1.  _Identify_: Which failure carries the highest legal penalty? (e.g., Unmasked PAN > Missing Date).
-  2.  _Prioritize_: Label fixes as **CRITICAL**, **HIGH**, or **MEDIUM**.
-  3.  _Prescribe_: Write specific SQL/Python remediation steps (e.g., "Run `UPDATE table SET pan = MASK(pan)`").
-- **Why?**: Compliance is about priority. You fix the jail-time risks first.
-
----
-
-## � Chapter 4: The Conversation (Split-Stack AI)
-
-**"An independent auditor, accessible 24/7."**
-
-Users can chat with their data. To optimize for latency and cost, we use a **Split-Stack Architecture**:
-
-- **The Auditor (Backend)**: Uses **Gemini 3.1 Pro Preview** for the heavy lifting (Generating the report).
-- **The Chatbot (Frontend Interaction)**: Uses **Gemini 3 Flash Preview**.
-  - _Why?_ Gemini 3 Flash Preview is fast and cost-effective. It takes the _Report_ generated by Gemini 3.1 Pro Preview as context and answers user questions.
-  - _Example User Query_: "Why did we fail the PCI check?"
-  - _Bot Response_: "We failed because column 'CC_Num' was detected with unmasked values, violating Visa CEDP Requirement 3."
-
----
-
-## �️ Chapter 5: The Interface (React & Visualization)
-
-**"Compliance at a glance."**
-
-The Dashboard acts as the mission control.
-
-- **Tech**: React 18 + Vite (for blink-speed HMR) + Recharts.
-- **Visualization**:
-  - **Health Dial**: An animated gauge showing the global trust score.
-  - **Radar Charts**: Comparing performance across dimensions (AML vs GDPR vs Visa).
-  - **Remediation List**: A sorted list of actionable fixes, prioritized by the AI (Critical first).
-- **UX Detail**: We purposely solved the "Recharts Resizing" bug using absolute positioning tech, ensuring the dashboard looks perfect on 4K monitors and laptops alike.
-
----
-
-## 🔐 Chapter 6: The Trust Layer (The "Digital Wax Seal")
-
-**"How do we know the AI didn't lie?"**
-
-FinAUDIT uses a **Cryptographic Ledger** to prove that every report is authentic. Think of it like a **Digital Wax Seal** on an envelope.
-
-### 6.1 The Logic (Simple Explanation)
-
-Imagine you are sending a secret letter:
-
-1.  **The Fingerprint**: We take the entire audit report and put it through a mathematical shredder (SHA-256) that turns it into a unique string of characters called a "Hash".
-    - _Analogy_: If you change even one comma in the report, the Hash changes completely.
-2.  **The Signature**: We stamp this Hash with our **Private Key** (which only the system possesses).
-3.  **The Verification**: Anyone with our **Public Key** can unlock the stamp and check the Hash. If it matches, they _know_ the report hasn't been touched since we created it.
-
-### 6.2 The Tech (Under the Hood)
-
-Every API response includes a `provenance` block:
-
-```json
-"provenance": {
-    "timestamp": "2024-02-02T12:00:00Z",
-    "fingerprint": "a1b2c3d4...",           // The SHA-256 Hash
-    "signature": "base64_rsa_signature...",  // The RSA-2048 Signed Hash
-    "algorithm": "RSA-SHA256"
-}
-```
-
-**Why is this better than Blockchain?**
-It provides the same **Immutability** (you can't fake it) but instantly, without waiting for miners or paying gas fees. It is the perfect "Lite" solution for high-speed audits.
-
-### Architecture Diagram
-
-```mermaid
-graph TD
-    A[User Upload] -->|Stream| B(FastAPI Backend)
-    B -->|Pandas| C{Profiling}
-    C -->|Metadata Only| D[Rules Engine]
-    D -->|Scores| E[LangGraph Agent]
-    E -->|Node 1| F[Privacy Guard]
-    F -->|Node 2| G[Metadata Analyst]
-    G -->|Node 3| H[Insights Agent]
-    H -->|Node 4| I[Gemini 3.1 Advisory]
-    I -->|JSON Report| J[React Dashboard]
-```
-
-### Installation
-
-**1. Clone the Repo**
+### Option 1 — Docker
 
 ```bash
 git clone https://github.com/Anish-Ramesh/FinAUDIT---VISA-AI-HACKATHON.git
 cd FinAUDIT---VISA-AI-HACKATHON
+docker build -t finaudit .
+docker run -p 8080:8080 --env-file backend/.env finaudit
+# open http://localhost:8080
 ```
 
-**2. Backend Setup**
+### Option 2 — Local development
 
 ```bash
+# backend
 cd backend
 python -m venv venv
-source venv/bin/activate        # Windows: venv\Scriptsctivate
+source venv/bin/activate          # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
-```
 
-**3. Frontend Setup**
-
-```bash
+# frontend (separate terminal)
 cd frontend
 npm install
-npm run dev
+npm run dev                        # or: npm run build, then copy dist/ to backend/static/
 ```
 
-**4. Configuration (`backend/.env`)**
-Keys are optional in Phase 2; without them every score, the PDF and the signature still work and the remediation plan is generated deterministically.
+The backend also serves the built frontend from `backend/static/`, so `http://localhost:8000` works on its own.
+
+### Deploy
+
+`render.yaml` (Render, Docker runtime) and `railway.json` (Railway) are included. Set the secrets listed below in the host's environment settings.
+
+---
+
+## Configuration
+
+All keys are optional. Without them, scoring, signatures, PDF and history all work; AI text falls back to deterministic output.
 
 ```ini
-# For the heavy analysis (Agent)
-GOOGLE_API_KEY=AIzaSy_Gemini3.1_Key...
-# For the fast chat (Chatbot)
-GOOGLE_CHAT_API_KEY=AIzaSy_Gemini3_Key...
+# AI models (Google Gemini)
+GOOGLE_API_KEY=...                       # advisory pipeline
+GOOGLE_CHAT_API_KEY=...                  # chat (falls back to GOOGLE_API_KEY)
+FINAUDIT_REASONING_MODEL=gemini-3.1-pro-preview
+FINAUDIT_FAST_MODEL=gemini-3-flash-preview
+
+# Signing — set this in production so signatures stay valid across restarts
+FINAUDIT_PRIVATE_KEY=...                 # PEM or base64-encoded PEM
+
+# Live reference data
+APIZIE_API_KEY=...
+
+# Limits and behaviour
+FINAUDIT_MAX_UPLOAD_MB=50
+FINAUDIT_PROFILER=auto                   # auto | pandas | duckdb
+FINAUDIT_SMALL_N=10                      # suppress extrema below this row count
+FINAUDIT_DETECTOR_SAMPLE=200000          # max values read per column by detectors
+FINAUDIT_REQUIRE_SIGNED_CONTEXT=1        # refuse unsigned context on re-score/chat
+FINAUDIT_SEED_DEMO=1                     # load demo audits into an empty History
+FINAUDIT_CORS_ORIGINS=*
+FINAUDIT_HISTORY_DB=...                  # default backend/data/finaudit.db
+FINAUDIT_LEDGER_PATH=...                 # default backend/data/ledger.jsonl
 ```
 
 ---
 
-## 🔮 The Future: Why FinAUDIT Matters
+## API reference
 
-Traditional compliance is **Reactive**—you fix issues after the audit fails.
-FinAUDIT is **Proactive**—it tells you the risk the moment the data is born.
+All endpoints are under `/api`.
 
-By strictly separating the "How" (Code/Regex) from the "Why" (AI/Gemini), we have built a system that is:
+| Method | Path | Purpose |
+| :--- | :--- | :--- |
+| GET | `/health` | Status, model availability, key id, standards |
+| POST | `/analyze` | Upload and audit a file |
+| POST | `/analyze/re-evaluate` | Re-score a signed profile under another standard / mapping / baseline |
+| POST | `/analyze/matrix` | Score a profile under all standards |
+| POST | `/mapping/suggest` | Human-in-the-loop column mapping suggestions |
+| POST | `/drift` | Compare two profiles |
+| GET | `/history`, `/history/runs` | History by dataset; filtered audit list with summary |
+| GET | `/history/run/{id}` | Stored signed report plus the same profile's other standards |
+| GET | `/rules`, `/regulations` | Rule catalogue; regulatory clause search |
+| POST | `/chat` | AI auditor chat (signed context only) |
+| GET | `/public-key` | Published verification key |
+| POST | `/verify` | Verify a provenance block and report body |
+| GET | `/ledger`, `/ledger/{fingerprint}` | Ledger entries and integrity; lookup by fingerprint |
+| GET | `/verify/sample` | Genuine and tampered sample reports for the Verify page |
+| GET | `/reference/status`, `/reference/fx`, `/reference/company`, `/reference/lei` | Live reference data (Apizie) |
+| GET | `/sample-dataset?kind=governed\|risky` | Synthetic demo datasets |
 
-1.  **Hallucination-Proof**: The AI cannot invent a passing score.
-2.  **Privacy-Preserving**: Designed for Banking standards.
-3.  **Explainable**: Every decision traces back to a specific Rule ID.
+Interactive docs are available at `/docs` when the server is running.
 
-**FinAUDIT: Trust your data.**
+---
+
+## Project structure
+
+```
+├── backend/
+│   ├── main.py                 FastAPI app, static frontend, demo-history loader
+│   ├── finaudit_cli.py         `finaudit` command-line tool
+│   ├── api/endpoints.py        REST API
+│   ├── core/                   concept vocabulary and 66-rule engine
+│   ├── services/               ingestion, DuckDB profiler, connectors, scoring, provenance,
+│   │                           history, drift, remediation (fix kit), reference data (Apizie)
+│   ├── ai/                     LangGraph pipeline, BM25 retrieval, regulation corpus
+│   ├── benchmarks/             synthetic corpus, fuzzing, baseline engine, results
+│   ├── seed/demo_history.db    demo audits loaded into an empty History
+│   ├── scripts/                build_demo_seed.py
+│   ├── tests/                  pytest suite
+│   └── static/                 built frontend served by the backend
+├── frontend/src/
+│   ├── App.jsx                 routing, live-run cache, background pre-computation
+│   ├── components/             layout + sidebar, upload, chat drawer, gauge, dashboard tabs
+│   ├── pages/                  Dashboard (live run), History, Verify
+│   └── lib/                    API client, in-browser verification, formatting
+├── action.yml                  reusable GitHub Action (compliance gate)
+├── .github/workflows/ci.yml    tests on every push
+├── Dockerfile · render.yaml · railway.json
+└── README.md
+```
+
+---
+
+## Testing and benchmarks
+
+```bash
+cd backend
+python -m pytest tests -q                   # 67 tests
+python -m benchmarks.run_benchmark          # full benchmark → benchmarks/results/
+python -m benchmarks.run_benchmark --quick  # ~1 minute
+```
+
+Tests cover rule verdicts, detectors, scoring, pandas/DuckDB parity, connectors, signing and tamper detection,
+signed-context enforcement, history filters, stored-report reopening, demo-history import with a different key,
+and the Verify-page samples.
+
+---
+
+## Security and privacy notes
+
+- Raw records never leave the request; only statistics, detector counts and hashes are stored.
+- No secrets are committed: keys come from environment variables or a local, git-ignored key file.
+- Uploads are size-limited, and static file serving is protected against path traversal.
+- Sensitive column names are pseudonymised before any model call; the AI never sees values.
+- Demo datasets are fully synthetic and contain no real people.
+
+---
+
+## Team
+
+**Ganesh Arihanth B** · **Anish R** — B.E. CSE (Artificial Intelligence and Machine Learning), Chennai Institute of Technology
+Supervisor: Dr. N. Kandhavel · Head of Department: Dr. R. Gowri
+
+Built for the Visa AI Hackathon.
+
+**FinAUDIT — trust your data, prove your compliance.**
